@@ -59,6 +59,12 @@ BEGIN
     RETURN v_member_id;
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM public.members m WHERE m.society_id = p_society_id
+  ) THEN
+    RAISE EXCEPTION 'Founder membership can only be created for a new society.';
+  END IF;
+
   INSERT INTO public.members (
     society_id,
     user_id,
@@ -210,6 +216,26 @@ CREATE TRIGGER trg_members_protect_privileged_columns
   EXECUTE FUNCTION public.members_protect_privileged_columns();
 
 -- ---------------------------------------------------------------------------
+-- Verified auth email for placeholder claims. Caller-supplied p_email is not identity.
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.verified_auth_email()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT NULLIF(LOWER(TRIM(u.email)), '')
+  FROM auth.users u
+  WHERE u.id = auth.uid()
+    AND u.email_confirmed_at IS NOT NULL
+$$;
+
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM anon;
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM authenticated;
+
+-- ---------------------------------------------------------------------------
 -- join_society: email match only; never claim by display name
 -- ---------------------------------------------------------------------------
 CREATE OR REPLACE FUNCTION public.join_society(
@@ -228,6 +254,7 @@ DECLARE
   v_user_id uuid;
   v_society_id uuid;
   v_member_id uuid;
+  v_claim_role text;
   v_name text;
   v_hi numeric;
   v_email_norm text;
@@ -240,7 +267,8 @@ BEGIN
   p_join_code := UPPER(TRIM(COALESCE(p_join_code, '')));
   v_name := TRIM(COALESCE(p_name, ''));
   v_hi := p_handicap_index;
-  v_email_norm := NULLIF(LOWER(TRIM(COALESCE(p_email, ''))), '');
+  -- Ignore caller-supplied p_email for identity matching.
+  v_email_norm := public.verified_auth_email();
 
   IF v_hi IS NOT NULL AND (v_hi < -10 OR v_hi > 54) THEN
     RAISE EXCEPTION 'Handicap index must be between -10 and 54.';
@@ -274,33 +302,40 @@ BEGIN
   IF v_member_id IS NOT NULL THEN
     UPDATE public.members m
     SET has_seat = TRUE,
-        email = COALESCE(NULLIF(TRIM(p_email), ''), m.email),
+        email = COALESCE(v_email_norm, m.email),
         handicap_index = COALESCE(v_hi, m.handicap_index),
         emergency_contact = COALESCE(NULLIF(TRIM(p_emergency_contact), ''), m.emergency_contact)
     WHERE m.id = v_member_id;
   END IF;
 
-  -- Claim placeholder only when ManCo stored a matching email.
+  -- Claim placeholder only when it matches the caller's verified auth email.
   IF v_member_id IS NULL AND v_email_norm IS NOT NULL THEN
-    UPDATE public.members m
-    SET user_id = v_user_id,
-        name = v_name,
-        email = COALESCE(NULLIF(TRIM(p_email), ''), m.email),
-        has_seat = TRUE,
-        handicap_index = COALESCE(v_hi, m.handicap_index),
-        emergency_contact = COALESCE(NULLIF(TRIM(p_emergency_contact), ''), m.emergency_contact)
-    WHERE m.id = (
-      SELECT m2.id
-      FROM public.members m2
-      WHERE m2.society_id = v_society_id
-        AND m2.user_id IS NULL
-        AND m2.email IS NOT NULL
-        AND TRIM(m2.email) <> ''
-        AND LOWER(TRIM(m2.email)) = v_email_norm
-      ORDER BY m2.created_at ASC
-      LIMIT 1
-    )
-    RETURNING m.id INTO v_member_id;
+    SELECT m2.id, m2.role
+      INTO v_member_id, v_claim_role
+    FROM public.members m2
+    WHERE m2.society_id = v_society_id
+      AND m2.user_id IS NULL
+      AND m2.email IS NOT NULL
+      AND TRIM(m2.email) <> ''
+      AND LOWER(TRIM(m2.email)) = v_email_norm
+    ORDER BY m2.created_at ASC
+    LIMIT 1;
+
+    IF v_member_id IS NOT NULL AND LOWER(COALESCE(v_claim_role, 'member')) IN ('captain', 'treasurer', 'secretary', 'handicapper') THEN
+      RAISE EXCEPTION 'Officer placeholders cannot be self-claimed.';
+    END IF;
+
+    IF v_member_id IS NOT NULL THEN
+      UPDATE public.members m
+      SET user_id = v_user_id,
+          name = v_name,
+          email = v_email_norm,
+          has_seat = TRUE,
+          handicap_index = COALESCE(v_hi, m.handicap_index),
+          emergency_contact = COALESCE(NULLIF(TRIM(p_emergency_contact), ''), m.emergency_contact)
+      WHERE m.id = v_member_id
+        AND m.user_id IS NULL;
+    END IF;
   END IF;
 
   IF v_member_id IS NULL THEN
@@ -320,7 +355,7 @@ BEGIN
       v_society_id,
       v_user_id,
       v_name,
-      NULLIF(TRIM(COALESCE(p_email, '')), ''),
+      v_email_norm,
       'member',
       TRUE,
       false,
@@ -345,7 +380,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.join_society(text, text, text, numeric, text) IS
-  'Join by join code. Claims an unlinked placeholder only by verified email match; otherwise inserts a new member role.';
+  'Join by join code. Claims an unlinked member placeholder only when it matches the caller verified auth email.';
 
 -- ---------------------------------------------------------------------------
 -- claim_captain_added_member: email match only
@@ -371,6 +406,7 @@ AS $$
 DECLARE
   v_caller_id uuid;
   v_member_id uuid;
+  v_claim_role text;
   v_email_norm text;
 BEGIN
   v_caller_id := auth.uid();
@@ -386,24 +422,35 @@ BEGIN
     RAISE EXCEPTION 'already_linked: You already have a membership in this society.';
   END IF;
 
-  v_email_norm := NULLIF(LOWER(TRIM(COALESCE(p_email, ''))), '');
+  -- p_email is ignored. Claim requires the signed-in verified email.
+  v_email_norm := public.verified_auth_email();
   IF v_email_norm IS NULL THEN
-    RAISE EXCEPTION 'no_match: Email is required to claim a placeholder membership.';
+    RAISE EXCEPTION 'no_match: A verified account email is required to claim a placeholder membership.';
+  END IF;
+
+  SELECT m2.id, m2.role
+    INTO v_member_id, v_claim_role
+  FROM public.members m2
+  WHERE m2.society_id = p_society_id
+    AND m2.user_id IS NULL
+    AND m2.email IS NOT NULL
+    AND TRIM(m2.email) <> ''
+    AND LOWER(TRIM(m2.email)) = v_email_norm
+  ORDER BY m2.created_at ASC
+  LIMIT 1;
+
+  IF v_member_id IS NULL THEN
+    RAISE EXCEPTION 'no_match: No matching unlinked member found.';
+  END IF;
+
+  IF LOWER(COALESCE(v_claim_role, 'member')) IN ('captain', 'treasurer', 'secretary', 'handicapper') THEN
+    RAISE EXCEPTION 'Officer placeholders cannot be self-claimed.';
   END IF;
 
   UPDATE public.members m
   SET user_id = v_caller_id
-  WHERE m.id = (
-    SELECT m2.id
-    FROM public.members m2
-    WHERE m2.society_id = p_society_id
-      AND m2.user_id IS NULL
-      AND m2.email IS NOT NULL
-      AND TRIM(m2.email) <> ''
-      AND LOWER(TRIM(m2.email)) = v_email_norm
-    ORDER BY m2.created_at ASC
-    LIMIT 1
-  )
+  WHERE m.id = v_member_id
+    AND m.user_id IS NULL
   RETURNING m.id INTO v_member_id;
 
   IF v_member_id IS NULL THEN
@@ -425,7 +472,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.claim_captain_added_member(uuid, text, text) IS
-  'Links auth user to an existing placeholder row by email match only.';
+  'Links auth user to an unlinked member placeholder only when the placeholder email matches the caller verified auth email. Officer roles cannot be self-claimed.';
 
 -- ---------------------------------------------------------------------------
 -- add_member_as_captain: role allowlist; officers only by captain

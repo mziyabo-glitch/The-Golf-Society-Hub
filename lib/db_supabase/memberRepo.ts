@@ -900,7 +900,7 @@ export async function resetAllMemberFees(societyId: string): Promise<void> {
 }
 
 /**
- * Claim a captain-added member (user_id IS NULL) by matching name.
+ * Claim a captain-added member (user_id IS NULL) by verified account email.
  * Uses the claim_captain_added_member RPC which sets user_id = auth.uid().
  * Returns the claimed member, or null if no match / RPC not available.
  */

@@ -49,6 +49,12 @@ BEGIN
     RETURN v_member_id;
   END IF;
 
+  IF EXISTS (
+    SELECT 1 FROM public.members m WHERE m.society_id = p_society_id
+  ) THEN
+    RAISE EXCEPTION 'Founder membership can only be created for a new society.';
+  END IF;
+
   INSERT INTO public.members (
     society_id,
     user_id,
