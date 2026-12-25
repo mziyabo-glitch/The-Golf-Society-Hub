@@ -57,7 +57,7 @@ function guest(partial: {
     paid: partial.paid ?? false,
     event_id: "event-1",
     attendee_type: "guest" as const,
-    sex: null as const,
+    sex: null,
     handicap_index: null,
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",

@@ -66,13 +66,13 @@ export function buildEventPaymentPdfHtml(p: EventPaymentPdfPayload): string {
     rows = [
       ...paidDetailed.map((x) => ({
         name: x.name,
-        typeLabel: x.typeLabel ?? (x.type === "guest" ? "Guest" : "Member"),
+        typeLabel: ("typeLabel" in x ? x.typeLabel : undefined) ?? (x.type === "guest" ? "Guest" : "Member"),
         statusLabel: "Paid" as const,
         statusClass: "status-paid" as const,
       })),
       ...unpaidDetailed.map((x) => ({
         name: x.name,
-        typeLabel: x.typeLabel ?? (x.type === "guest" ? "Guest" : "Member"),
+        typeLabel: ("typeLabel" in x ? x.typeLabel : undefined) ?? (x.type === "guest" ? "Guest" : "Member"),
         statusLabel: "Unpaid" as const,
         statusClass: "status-unpaid" as const,
       })),

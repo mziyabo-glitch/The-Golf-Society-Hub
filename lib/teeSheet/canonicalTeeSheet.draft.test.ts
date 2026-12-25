@@ -22,6 +22,7 @@ vi.mock("@/lib/db_supabase/teeGroupsRepo", () => ({
 
 vi.mock("@/lib/db_supabase/eventRegistrationRepo", () => ({
   getEventRegistrations: vi.fn(),
+  getJointEventRegistrations: vi.fn().mockResolvedValue([]),
   scopeEventRegistrations: vi.fn((regs: unknown[]) => regs),
   isTeeSheetEligible: () => false,
 }));

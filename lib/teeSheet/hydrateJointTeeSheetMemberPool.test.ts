@@ -63,7 +63,7 @@ describe("hydrateJointTeeSheetMemberPool", () => {
     const pool = await hydrateJointTeeSheetMemberPool({
       candidateMemberIds,
       pooledMembers: [
-        { member_id: "m4-a", society_id: M4, name: "Broken id row" } as MemberDoc,
+        { id: "", member_id: "m4-a", society_id: M4, name: "Broken id row" } as MemberDoc,
       ],
       registrations,
       fetchMembersByIds,
@@ -77,7 +77,7 @@ describe("hydrateJointTeeSheetMemberPool", () => {
   it("normalizes visibility RPC rows that use member_id instead of id", async () => {
     const pool = await hydrateJointTeeSheetMemberPool({
       candidateMemberIds: ["m4-a"],
-      pooledMembers: [{ member_id: "m4-a", society_id: M4, name: "From RPC" } as MemberDoc],
+      pooledMembers: [{ id: "", member_id: "m4-a", society_id: M4, name: "From RPC" } as MemberDoc],
       registrations: [],
     });
 

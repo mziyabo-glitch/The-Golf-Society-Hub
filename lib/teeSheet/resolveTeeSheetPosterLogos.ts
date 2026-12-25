@@ -26,7 +26,7 @@ export async function resolveTeeSheetPosterLogos(data: TeeSheetData): Promise<Po
           : null;
       }),
     );
-    return logos.filter((l): l is PosterLogo => l != null);
+    return logos.filter((l): l is { societyId: string; name: string; src: string } => l != null);
   }
 
   if (data.societyId) {
