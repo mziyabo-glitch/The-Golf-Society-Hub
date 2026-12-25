@@ -65,9 +65,8 @@ function clusterHasLinkedAccount(cluster: MemberDoc[]): boolean {
   return cluster.some((member) => Boolean(member.user_id?.trim()));
 }
 
-function clusterName(cluster: MemberDoc[]): string {
-  const names = new Set(cluster.map(normalizeNameForJointMerge).filter((name) => name.length >= 3));
-  return names.size === 1 ? [...names][0]! : "";
+function clusterNames(cluster: MemberDoc[]): string[] {
+  return [...new Set(cluster.map(normalizeNameForJointMerge).filter((name) => name.length >= 3))];
 }
 
 function clustersAreCrossSociety(a: MemberDoc[], b: MemberDoc[]): boolean {
@@ -108,11 +107,11 @@ function clusterMembersByJointIdentity(members: MemberDoc[]): MemberDoc[][] {
   const identityClusters = [...identityBuckets.values()];
   const byName = new Map<string, number[][]>();
   for (const cluster of identityClusters) {
-    const name = clusterName(cluster.map((index) => members[index]!));
-    if (!name) continue;
-    const list = byName.get(name) ?? [];
-    list.push(cluster);
-    byName.set(name, list);
+    for (const name of clusterNames(cluster.map((index) => members[index]!))) {
+      const list = byName.get(name) ?? [];
+      list.push(cluster);
+      byName.set(name, list);
+    }
   }
   for (const clusters of byName.values()) {
     const linked = clusters.filter((cluster) => clusterHasLinkedAccount(cluster.map((index) => members[index]!)));

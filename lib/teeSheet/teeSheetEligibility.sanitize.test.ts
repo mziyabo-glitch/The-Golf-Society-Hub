@@ -155,6 +155,18 @@ describe("joint tee sheet eligibility sanitize", () => {
     expect(eligibleMemberIds.has("m4-linked-unpaid")).toBe(false);
   });
 
+  it("still merges a placeholder when the linked person is stored under two names", () => {
+    const members = [
+      { id: "m4-linked", society_id: "m4", user_id: "user-pat", name: "Pat Dual" },
+      { id: "zgs-linked-alias", society_id: "zgs", user_id: "user-pat", name: "Patrick Dual" },
+      { id: "xxx-placeholder", society_id: "xxx", name: "Pat Dual" },
+    ];
+    const deduped = dedupeJointMembers(members, new Map([["m4", "M4"], ["zgs", "ZGS"], ["xxx", "XXX"]]));
+    expect(deduped).toHaveLength(1);
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["xxx-placeholder"], members);
+    expect(eligibleMemberIds.has("m4-linked")).toBe(true);
+  });
+
   it("does not name-merge when two unlinked placeholders share a linked member's name", () => {
     const members = [
       { id: "m4-linked", society_id: "m4", user_id: "user-pat", name: "Pat Dual" },
