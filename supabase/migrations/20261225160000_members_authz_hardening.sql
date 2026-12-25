@@ -468,7 +468,11 @@ COMMENT ON FUNCTION public.claim_captain_added_member(uuid, text, text) IS
 
 -- ---------------------------------------------------------------------------
 -- add_member_as_captain: role allowlist; officers only by captain
+-- Live production returns TABLE(id, name, role, society_id). CREATE OR REPLACE
+-- cannot change that return type, so drop the old function first.
 -- ---------------------------------------------------------------------------
+DROP FUNCTION IF EXISTS public.add_member_as_captain(uuid, text, text, text);
+
 CREATE OR REPLACE FUNCTION public.add_member_as_captain(
   p_society_id uuid,
   p_name text,
@@ -554,3 +558,25 @@ BEGIN
   WHERE m.id = v_new_id;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.add_member_as_captain(uuid, text, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.add_member_as_captain(uuid, text, text, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.add_member_as_captain(uuid, text, text, text) TO authenticated, service_role;
+
+-- Join and placeholder claim are signed-in flows. Keep authenticated/service_role only.
+REVOKE ALL ON FUNCTION public.join_society(text, text, text, numeric, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.join_society(text, text, text, numeric, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.join_society(text, text, text, numeric, text) TO authenticated, service_role;
+
+DO $$
+BEGIN
+  IF to_regprocedure('public.join_society(text, text, text)') IS NOT NULL THEN
+    REVOKE ALL ON FUNCTION public.join_society(text, text, text) FROM PUBLIC;
+    REVOKE ALL ON FUNCTION public.join_society(text, text, text) FROM anon;
+    GRANT EXECUTE ON FUNCTION public.join_society(text, text, text) TO authenticated, service_role;
+  END IF;
+END $$;
+
+REVOKE ALL ON FUNCTION public.claim_captain_added_member(uuid, text, text) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.claim_captain_added_member(uuid, text, text) FROM anon;
+GRANT EXECUTE ON FUNCTION public.claim_captain_added_member(uuid, text, text) TO authenticated, service_role;
