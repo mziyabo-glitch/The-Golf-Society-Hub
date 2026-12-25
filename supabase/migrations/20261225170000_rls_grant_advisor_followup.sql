@@ -30,15 +30,12 @@ CREATE POLICY members_select_own_or_captain
     OR society_id IN (SELECT public.my_society_ids())
   );
 
+-- Drop the leftover live DELETE policy instead of recreating it.
+-- members_delete_captain already limits deletes to the current captain.
+-- Recreating this policy with user_id = auth.uid() would restore member
+-- self-delete on fresh DBs, which the app does not use (Leave Society only
+-- clears the active society).
 DROP POLICY IF EXISTS members_delete_own_or_captain ON public.members;
-CREATE POLICY members_delete_own_or_captain
-  ON public.members
-  FOR DELETE
-  TO authenticated
-  USING (
-    user_id = auth.uid()
-    OR public.has_role_in_society(society_id, ARRAY['captain'])
-  );
 
 -- Leftover live events policies that still treat societies.created_by as ManCo.
 -- Canonical replacements already exist on live:
