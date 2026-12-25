@@ -18,7 +18,6 @@ import {
 import { getEventGuests } from "@/lib/db_supabase/eventGuestRepo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
 import { resolveJointEventRegistrations } from "@/lib/jointEventAttendeeVisibility";
-import { dedupeJointMembers } from "@/lib/jointPersonDedupe";
 import {
   memberDocFromRegistrationRow,
   normalizeMemberDocId,
@@ -63,10 +62,20 @@ export function jointMembersForEligibilityExpansion(
   return [...byId.values()];
 }
 
+function normalizedEligibilityEmail(member: MemberDoc): string {
+  const email = member.email?.trim().toLowerCase() ?? "";
+  return email.includes("@") ? email : "";
+}
+
+function normalizedEligibilityName(member: MemberDoc): string {
+  return (member.displayName || member.display_name || member.name || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
 /**
  * Dual-society players can be displayed under a representative member id that is
- * not the paid registration row. Use the same person merge as the joint tee sheet,
- * including a linked membership paired with an unlinked same-name placeholder.
+ * not the paid registration row. Cluster by user_id, person_id, or email, and
+ * pair a linked row with an unlinked same-name placeholder only when emails and
+ * accounts do not conflict.
  */
 export function expandEligibleMemberIdsAcrossJointPersons(
   eligibleIds: Iterable<string>,
@@ -74,13 +83,97 @@ export function expandEligibleMemberIdsAcrossJointPersons(
 ): Set<string> {
   const eligible = new Set([...eligibleIds].map(String));
   const expanded = new Set(eligible);
-  const societyIdToName = new Map<string, string>();
-  for (const member of members) {
-    if (member?.society_id) societyIdToName.set(String(member.society_id), String(member.society_id));
+  const rows = members
+    .map((member) => ({ member, id: normalizeMemberDocId(member) }))
+    .filter((row) => row.id);
+  const parent = new Map<string, string>();
+  const byId = new Map(rows.map((row) => [row.id, row.member]));
+
+  const find = (id: string): string => {
+    const current = parent.get(id) ?? id;
+    if (current !== id) {
+      const root = find(current);
+      parent.set(id, root);
+      return root;
+    }
+    parent.set(id, id);
+    return id;
+  };
+  const union = (a: string, b: string) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent.set(rootB, rootA);
+  };
+
+  const firstIdByKey = new Map<string, string>();
+  for (const row of rows) {
+    find(row.id);
+    const keys: string[] = [];
+    const uid = row.member.user_id?.trim();
+    if (uid) keys.push(`uid:${uid}`);
+    const personId = row.member.person_id?.trim();
+    if (personId) keys.push(`pid:${personId}`);
+    const email = normalizedEligibilityEmail(row.member);
+    if (email) keys.push(`email:${email}`);
+    for (const key of keys) {
+      const existing = firstIdByKey.get(key);
+      if (existing) union(existing, row.id);
+      else firstIdByKey.set(key, row.id);
+    }
   }
-  for (const person of dedupeJointMembers([...members], societyIdToName)) {
-    if (person.mergedMemberIds.some((id) => eligible.has(id))) {
-      for (const id of person.mergedMemberIds) expanded.add(id);
+
+  const clusterValues = (id: string, pick: (member: MemberDoc) => string): Set<string> => {
+    const root = find(id);
+    const values = new Set<string>();
+    for (const row of rows) {
+      if (find(row.id) !== root) continue;
+      const value = pick(row.member);
+      if (value) values.add(value);
+    }
+    return values;
+  };
+  const clustersConflict = (a: string, b: string): boolean => {
+    const uidsA = clusterValues(a, (member) => member.user_id?.trim() ?? "");
+    const uidsB = clusterValues(b, (member) => member.user_id?.trim() ?? "");
+    if (uidsA.size > 0 && uidsB.size > 0 && ([...uidsA].some((uid) => !uidsB.has(uid)) || [...uidsB].some((uid) => !uidsA.has(uid)))) {
+      return true;
+    }
+    const emailsA = clusterValues(a, normalizedEligibilityEmail);
+    const emailsB = clusterValues(b, normalizedEligibilityEmail);
+    if (emailsA.size > 0 && emailsB.size > 0 && ([...emailsA].some((email) => !emailsB.has(email)) || [...emailsB].some((email) => !emailsA.has(email)))) {
+      return true;
+    }
+    return false;
+  };
+
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      const a = rows[i]!;
+      const b = rows[j]!;
+      const societyA = a.member.society_id?.trim();
+      const societyB = b.member.society_id?.trim();
+      if (!societyA || !societyB || societyA === societyB) continue;
+      const nameA = normalizedEligibilityName(a.member);
+      const nameB = normalizedEligibilityName(b.member);
+      if (nameA.length < 3 || nameA !== nameB) continue;
+      const linkedA = Boolean(a.member.user_id?.trim());
+      const linkedB = Boolean(b.member.user_id?.trim());
+      if (linkedA === linkedB) continue;
+      if (clustersConflict(a.id, b.id)) continue;
+      union(a.id, b.id);
+    }
+  }
+
+  const idsByRoot = new Map<string, string[]>();
+  for (const id of byId.keys()) {
+    const root = find(id);
+    const list = idsByRoot.get(root) ?? [];
+    list.push(id);
+    idsByRoot.set(root, list);
+  }
+  for (const ids of idsByRoot.values()) {
+    if (ids.some((id) => eligible.has(id))) {
+      for (const id of ids) expanded.add(id);
     }
   }
   return expanded;

@@ -111,6 +111,26 @@ describe("joint tee sheet eligibility sanitize", () => {
     expect(eligibleMemberIds.has("m4-linked-unpaid")).toBe(true);
   });
 
+  it("does not make a same-name placeholder eligible when the emails differ", () => {
+    const members = [
+      {
+        id: "m4-paid",
+        society_id: "m4",
+        user_id: "user-alex-paid",
+        email: "alex.paid@example.com",
+        name: "Alex Smith",
+      },
+      {
+        id: "zgs-unpaid-namesake",
+        society_id: "zgs",
+        email: "alex.other@example.com",
+        name: "Alex Smith",
+      },
+    ];
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], members);
+    expect(eligibleMemberIds.has("zgs-unpaid-namesake")).toBe(false);
+  });
+
   it("does not merge two linked same-name players with different accounts", () => {
     const members = [
       {
