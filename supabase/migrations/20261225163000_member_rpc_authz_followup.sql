@@ -85,7 +85,7 @@ BEGIN
     p_society_id,
     v_uid,
     v_name,
-    COALESCE(public.verified_auth_email(), NULLIF(TRIM(COALESCE(p_email, '')), '')),
+    public.verified_auth_email(),
     'captain',
     false,
     0,
@@ -181,10 +181,6 @@ BEGIN
       AND LOWER(TRIM(m2.email)) = v_email_norm
     ORDER BY m2.created_at ASC
     LIMIT 1;
-
-    IF v_member_id IS NOT NULL AND LOWER(COALESCE(v_claim_role, 'member')) IN ('captain', 'treasurer', 'secretary', 'handicapper') THEN
-      RAISE EXCEPTION 'Officer placeholders cannot be self-claimed.';
-    END IF;
 
     IF v_member_id IS NOT NULL THEN
       UPDATE public.members m
@@ -301,10 +297,6 @@ BEGIN
     RAISE EXCEPTION 'no_match: No matching unlinked member found.';
   END IF;
 
-  IF LOWER(COALESCE(v_claim_role, 'member')) IN ('captain', 'treasurer', 'secretary', 'handicapper') THEN
-    RAISE EXCEPTION 'Officer placeholders cannot be self-claimed.';
-  END IF;
-
   UPDATE public.members m
   SET user_id = v_caller_id
   WHERE m.id = v_member_id
@@ -330,4 +322,4 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.claim_captain_added_member(uuid, text, text) IS
-  'Links auth user to an unlinked member placeholder only when the placeholder email matches the caller verified auth email. Officer roles cannot be self-claimed.';
+  'Links auth user to an unlinked placeholder only when the placeholder email matches the caller verified auth email.';

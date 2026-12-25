@@ -2,6 +2,23 @@
 -- Previous createMember inserts omitted has_seat, which defaults to false.
 -- Captains already have paid access without a seat (see usePaidAccess).
 
+CREATE OR REPLACE FUNCTION public.verified_auth_email()
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT NULLIF(LOWER(TRIM(u.email)), '')
+  FROM auth.users u
+  WHERE u.id = auth.uid()
+    AND u.email_confirmed_at IS NOT NULL
+$$;
+
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM anon;
+REVOKE ALL ON FUNCTION public.verified_auth_email() FROM authenticated;
+
 CREATE OR REPLACE FUNCTION public.create_society_founder_member(
   p_society_id uuid,
   p_name text,
@@ -68,7 +85,7 @@ BEGIN
     p_society_id,
     v_uid,
     v_name,
-    NULLIF(TRIM(COALESCE(p_email, '')), ''),
+    public.verified_auth_email(),
     'captain',
     false,
     0,

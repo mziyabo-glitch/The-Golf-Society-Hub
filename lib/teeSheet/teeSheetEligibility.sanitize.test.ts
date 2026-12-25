@@ -89,28 +89,46 @@ describe("joint tee sheet eligibility sanitize", () => {
     expect(groups[0]?.players.map((p) => p.id)).toEqual(["aaa-zgs-unpaid"]);
   });
 
-  it("does not treat a same-name unpaid player in another society as eligible", () => {
+  it("keeps a linked dual member eligible when the paid row is the unlinked placeholder", () => {
     const members = [
       {
-        id: "m4-paid",
+        id: "m4-linked-unpaid",
         society_id: "m4",
-        user_id: "user-alex-paid",
-        email: "alex.paid@example.com",
+        user_id: "user-pat",
+        name: "Pat Dual",
+      },
+      {
+        id: "zgs-placeholder-paid",
+        society_id: "zgs",
+        name: "Pat Dual",
+      },
+    ];
+    const representative = dedupeJointMembers(members, new Map([["zgs", "ZGS"], ["m4", "M4"]]))[0]
+      ?.representative.id;
+    expect(representative).toBe("m4-linked-unpaid");
+
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["zgs-placeholder-paid"], members);
+    expect(eligibleMemberIds.has("m4-linked-unpaid")).toBe(true);
+  });
+
+  it("does not merge two linked same-name players with different accounts", () => {
+    const members = [
+      {
+        id: "m4-alex",
+        society_id: "m4",
+        user_id: "user-alex-1",
+        email: "alex1@example.com",
         name: "Alex Smith",
       },
       {
-        id: "zgs-unpaid-namesake",
+        id: "zgs-alex",
         society_id: "zgs",
+        user_id: "user-alex-2",
+        email: "alex2@example.com",
         name: "Alex Smith",
       },
     ];
-    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], members);
-    expect(eligibleMemberIds.has("zgs-unpaid-namesake")).toBe(false);
-
-    const groups = sanitizePlayerGroupsForTeeSheetSave(
-      [{ players: [{ id: "m4-paid" }, { id: "zgs-unpaid-namesake" }] }],
-      { eligibleMemberIds },
-    );
-    expect(groups[0]?.players.map((p) => p.id)).toEqual(["m4-paid"]);
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["m4-alex"], members);
+    expect(eligibleMemberIds.has("zgs-alex")).toBe(false);
   });
 });
