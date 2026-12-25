@@ -25,8 +25,10 @@ vi.mock("@/lib/jointEventAttendeeVisibility", () => ({
   resolveJointEventRegistrations: vi.fn(),
 }));
 
+import { dedupeJointMembers } from "@/lib/jointPersonDedupe";
 import {
   expandEligibleMemberIdsAcrossJointPersons,
+  jointMembersForEligibilityExpansion,
   sanitizePlayerGroupsForTeeSheetSave,
 } from "@/lib/teeSheetEligibility";
 
@@ -46,11 +48,44 @@ describe("joint tee sheet eligibility sanitize", () => {
     expect(groups[0]?.players.map((p) => p.id)).toEqual(["paid-1", "guest-g1"]);
   });
 
-  it("treats a dual member representative as eligible when the other membership is paid", () => {
-    const expanded = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], [
-      { id: "m4-paid", user_id: "u1", name: "Pat" },
-      { id: "zgs-unpaid", user_id: "u1", name: "Pat" },
-    ]);
-    expect(expanded.has("zgs-unpaid")).toBe(true);
+  it("keeps a dual-society player when the unpaid membership is the display representative", () => {
+    const visibilityMembers = [
+      { id: "aaa-zgs-unpaid", society_id: "zgs", name: "Pat Dual" },
+      { id: "zzz-m4-paid", society_id: "m4", name: "Pat Dual" },
+    ];
+    const registrations = [
+      {
+        member_id: "aaa-zgs-unpaid",
+        society_id: "zgs",
+        user_id: "user-pat",
+        member_email: "pat@example.com",
+        member_name: "Pat Dual",
+      },
+      {
+        member_id: "zzz-m4-paid",
+        society_id: "m4",
+        user_id: "user-pat",
+        member_email: "pat@example.com",
+        member_name: "Pat Dual",
+      },
+    ];
+    const identityMembers = jointMembersForEligibilityExpansion(visibilityMembers, registrations);
+    const representative = dedupeJointMembers(identityMembers, new Map([["zgs", "ZGS"], ["m4", "M4"]]))[0]
+      ?.representative.id;
+    expect(representative).toBe("aaa-zgs-unpaid");
+
+    const paidMembershipIds = ["zzz-m4-paid"];
+    expect(paidMembershipIds.includes(representative!)).toBe(false);
+
+    const candidatePoolOnly = visibilityMembers.filter((m) => paidMembershipIds.includes(m.id));
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(
+      paidMembershipIds,
+      jointMembersForEligibilityExpansion(candidatePoolOnly, registrations),
+    );
+    const groups = sanitizePlayerGroupsForTeeSheetSave(
+      [{ players: [{ id: representative! }] }],
+      { eligibleMemberIds },
+    );
+    expect(groups[0]?.players.map((p) => p.id)).toEqual(["aaa-zgs-unpaid"]);
   });
 });

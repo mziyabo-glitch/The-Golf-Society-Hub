@@ -38,6 +38,7 @@ import {
   filterTeeGroupPlayersForEligibility,
   jointScopedRegsAndEligibleSet,
   expandEligibleMemberIdsAcrossJointPersons,
+  jointMembersForEligibilityExpansion,
   guestPlayerId,
   isTeeSheetEligibleGuest,
   parseGuestPlayerId,
@@ -522,7 +523,7 @@ export async function loadCanonicalTeeSheet(
     const jointEligible = jointScopedRegsAndEligibleSet(jointRegs, participantSocietyIds);
     const jointEligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(
       jointEligible.eligibleIds,
-      jointMembers,
+      jointMembersForEligibilityExpansion(jointMembers, jointRegs),
     );
     if (!preserveDraftPlayers) {
       groups = groups

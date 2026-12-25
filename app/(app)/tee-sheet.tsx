@@ -62,6 +62,7 @@ import {
 import {
   expandEligibleMemberIdsAcrossJointPersons,
   guestPlayerId,
+  jointMembersForEligibilityExpansion,
   parseGuestPlayerId,
   sanitizePlayerGroupsForTeeSheetSave,
 } from "@/lib/teeSheetEligibility";
@@ -515,6 +516,7 @@ export default function TeeSheetScreen() {
     selectedEvent,
     eventMemberPool,
     members,
+    poolRegistrations,
     societyId,
   });
   editorStateRef.current = {
@@ -529,6 +531,7 @@ export default function TeeSheetScreen() {
     selectedEvent,
     eventMemberPool,
     members,
+    poolRegistrations,
     societyId,
   };
 
@@ -736,9 +739,12 @@ export default function TeeSheetScreen() {
     if (!isJointEventTeeSheet) return base;
     return expandEligibleMemberIdsAcrossJointPersons(
       base,
-      eventMemberPool.length > 0 ? eventMemberPool : members,
+      jointMembersForEligibilityExpansion(
+        eventMemberPool.length > 0 ? eventMemberPool : members,
+        poolRegistrations,
+      ),
     );
-  }, [eligibleMemberIds, isJointEventTeeSheet, eventMemberPool, members]);
+  }, [eligibleMemberIds, isJointEventTeeSheet, eventMemberPool, members, poolRegistrations]);
 
   const eligiblePaidGuestIdSet = useMemo(
     () => new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
@@ -1803,7 +1809,10 @@ export default function TeeSheetScreen() {
         const sanitizedJointGroups = sanitizePlayerGroupsForTeeSheetSave(nonEmptyGroups, {
           eligibleMemberIds: expandEligibleMemberIdsAcrossJointPersons(
             eligibleMemberIds,
-            eventMemberPool.length > 0 ? eventMemberPool : members,
+            jointMembersForEligibilityExpansion(
+              editor.eventMemberPool.length > 0 ? editor.eventMemberPool : editor.members,
+              editor.poolRegistrations,
+            ),
           ),
           eligibleGuestPlayerIds: new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
         });

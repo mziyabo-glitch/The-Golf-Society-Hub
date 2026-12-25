@@ -18,10 +18,49 @@ import {
 import { getEventGuests } from "@/lib/db_supabase/eventGuestRepo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
 import { resolveJointEventRegistrations } from "@/lib/jointEventAttendeeVisibility";
-import { canonicalJointPersonKey } from "@/lib/jointPersonDedupe";
+import { dedupeJointMembers } from "@/lib/jointPersonDedupe";
+import {
+  memberDocFromRegistrationRow,
+  normalizeMemberDocId,
+  type RegistrationMemberFields,
+} from "@/lib/memberDocUtils";
 
 export function eligibleMemberIdSetFromRegistrations(regs: EventRegistration[]): Set<string> {
   return new Set(regs.filter(isTeeSheetEligible).map((r) => String(r.member_id)));
+}
+
+/**
+ * Visibility RPC rows omit user_id/email, and the editor pool keeps only paid
+ * candidate ids. Merge registration identity so dual memberships can be clustered.
+ */
+export function jointMembersForEligibilityExpansion(
+  members: readonly MemberDoc[],
+  registrations: readonly RegistrationMemberFields[] = [],
+): MemberDoc[] {
+  const byId = new Map<string, MemberDoc>();
+  for (const raw of members) {
+    const id = normalizeMemberDocId(raw);
+    if (!id) continue;
+    byId.set(id, { ...raw, id });
+  }
+  for (const registration of registrations) {
+    const id = String(registration.member_id ?? "").trim();
+    if (!id) continue;
+    const existing = byId.get(id);
+    const fromRegistration = memberDocFromRegistrationRow(registration);
+    byId.set(id, {
+      ...fromRegistration,
+      ...existing,
+      id,
+      society_id: existing?.society_id || fromRegistration.society_id,
+      user_id: existing?.user_id || fromRegistration.user_id,
+      email: existing?.email || fromRegistration.email,
+      name: existing?.name || fromRegistration.name,
+      display_name: existing?.display_name || fromRegistration.display_name,
+      displayName: existing?.displayName || fromRegistration.displayName,
+    });
+  }
+  return [...byId.values()];
 }
 
 /**
@@ -30,21 +69,17 @@ export function eligibleMemberIdSetFromRegistrations(regs: EventRegistration[]):
  */
 export function expandEligibleMemberIdsAcrossJointPersons(
   eligibleIds: Iterable<string>,
-  members: readonly Pick<MemberDoc, "id" | "user_id" | "email" | "name" | "display_name" | "displayName">[],
+  members: readonly MemberDoc[],
 ): Set<string> {
   const eligible = new Set([...eligibleIds].map(String));
-  const idsByPerson = new Map<string, string[]>();
-  for (const member of members) {
-    if (!member?.id) continue;
-    const key = canonicalJointPersonKey(member as MemberDoc);
-    const list = idsByPerson.get(key) ?? [];
-    list.push(String(member.id));
-    idsByPerson.set(key, list);
-  }
   const expanded = new Set(eligible);
-  for (const ids of idsByPerson.values()) {
-    if (ids.some((id) => eligible.has(id))) {
-      for (const id of ids) expanded.add(id);
+  const societyIdToName = new Map<string, string>();
+  for (const member of members) {
+    if (member?.society_id) societyIdToName.set(String(member.society_id), String(member.society_id));
+  }
+  for (const person of dedupeJointMembers([...members], societyIdToName)) {
+    if (person.mergedMemberIds.some((id) => eligible.has(id))) {
+      for (const id of person.mergedMemberIds) expanded.add(id);
     }
   }
   return expanded;
@@ -170,7 +205,10 @@ export async function fetchEligibleMemberIdsForTeeSheetSave(opts: {
       participatingMembers: opts.participatingMembers,
       attendingMembersOnly: true,
     });
-    return new Set(teeSheetEligibleMemberIds);
+    return expandEligibleMemberIdsAcrossJointPersons(
+      teeSheetEligibleMemberIds,
+      jointMembersForEligibilityExpansion(opts.participatingMembers ?? [], regs),
+    );
   }
   const regs = await getEventRegistrations(opts.eventId);
   const scoped = scopeEventRegistrations(regs, { kind: "standard", hostSocietyId: opts.hostSocietyId });
@@ -206,8 +244,12 @@ export async function loadJointTeeSheetForManCo(eventId: string): Promise<{
   if (!teeSheet) return null;
   const societies = teeSheet.participating_societies?.map((s) => s.society_id).filter(Boolean) ?? [];
   const { eligibleIds } = jointScopedRegsAndEligibleSet(regs, societies);
-  return {
-    teeSheet: filterJointTeeSheetByEligible(teeSheet, eligibleIds),
+  const expanded = expandEligibleMemberIdsAcrossJointPersons(
     eligibleIds,
+    jointMembersForEligibilityExpansion([], regs),
+  );
+  return {
+    teeSheet: filterJointTeeSheetByEligible(teeSheet, expanded),
+    eligibleIds: expanded,
   };
 }

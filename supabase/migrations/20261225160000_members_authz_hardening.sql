@@ -76,7 +76,7 @@ BEGIN
     'captain',
     false,
     0,
-    true
+    false
   )
   RETURNING id INTO v_member_id;
 
