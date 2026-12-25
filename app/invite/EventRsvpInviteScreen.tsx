@@ -142,14 +142,12 @@ export function EventRsvpInviteScreen({ eventId }: { eventId: string }) {
 
   const openJoinSociety = useCallback(() => {
     if (!summary) return;
-    const code = summary.host_society_join_code?.trim();
     blurWebActiveElement();
     router.replace({
       pathname: "/onboarding",
       params: {
         mode: "join",
         invite: "1",
-        ...(code ? { code } : {}),
       },
     });
   }, [router, summary]);

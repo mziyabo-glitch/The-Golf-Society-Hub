@@ -18,8 +18,6 @@ export type PublicEventInviteSummary = {
   participant_society_ids: string[];
   rsvp_deadline_at: string | null;
   rsvp_open: boolean;
-  /** Host society join code when set — used for “join in app” deep links from the public invite. */
-  host_society_join_code: string | null;
 };
 
 function firstRpcRow<T extends Record<string, unknown>>(data: unknown): T | null {
@@ -28,22 +26,12 @@ function firstRpcRow<T extends Record<string, unknown>>(data: unknown): T | null
   return data as T;
 }
 
-function normalizeResolveRow(row: {
-  status: string;
-  member_id?: string | null;
-  society_id?: string | null;
-  user_id?: string | null;
-}): PublicRsvpMemberEmailResolve {
+function normalizeResolveRow(row: { status: string }): PublicRsvpMemberEmailResolve {
   const s = String(row.status || "").trim();
   if (s !== "not_found" && s !== "unlinked" && s !== "linked" && s !== "ambiguous") {
     throw new Error("Unexpected resolve status from server");
   }
-  return {
-    status: s,
-    memberId: row.member_id ? String(row.member_id) : undefined,
-    societyId: row.society_id ? String(row.society_id) : undefined,
-    userId: row.user_id ? String(row.user_id) : undefined,
-  };
+  return { status: s };
 }
 
 export async function fetchPublicEventInviteSummary(
@@ -66,7 +54,6 @@ export async function fetchPublicEventInviteSummary(
     participant_society_ids: string[] | null;
     rsvp_deadline_at: string | null;
     rsvp_open: boolean;
-    host_society_join_code?: string | null;
   }>(data);
   if (!row?.event_id) return null;
 
@@ -91,7 +78,6 @@ export async function fetchPublicEventInviteSummary(
     }
   }
 
-  const joinCode = row.host_society_join_code;
   return {
     event_id: row.event_id,
     name: row.name ?? "",
@@ -104,8 +90,6 @@ export async function fetchPublicEventInviteSummary(
       : [],
     rsvp_deadline_at: row.rsvp_deadline_at ?? null,
     rsvp_open: Boolean(row.rsvp_open),
-    host_society_join_code:
-      joinCode != null && String(joinCode).trim() !== "" ? String(joinCode).trim() : null,
   };
 }
 
@@ -134,9 +118,6 @@ export async function resolvePublicMemberRsvpEmailStatus(
   }
   const row = firstRpcRow<{
     status: string;
-    member_id?: string | null;
-    society_id?: string | null;
-    user_id?: string | null;
   }>(data);
   if (!row?.status) {
     throw new Error("Could not look up member for this event.");

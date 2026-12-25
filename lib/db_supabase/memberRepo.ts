@@ -87,8 +87,8 @@ function mapMember(row: any): MemberDoc {
  * Creates a new member in "members" table and returns the new memberId.
  * Only sends valid columns: society_id, user_id, name, email, role, paid, amount_paid_pence
  *
- * IMPORTANT: RLS policy only allows inserting where user_id = auth.uid() or user_id IS NULL.
- * This function validates that constraint before sending to prevent RLS errors.
+ * Founding captain membership is created through `create_society_founder_member`.
+ * Join and ManCo add flows use their own authorized RPCs.
  */
 export async function createMember(
   societyId: string,
@@ -135,29 +135,20 @@ export async function createMember(
 
   const name = safe.displayName ?? safe.name ?? "Member";
 
-  // ONLY send columns that exist in the members table
-  // Always use auth.uid() as user_id for safety
-  const payload: Record<string, unknown> = {
-    society_id: societyId,
-    user_id: authUid,
-    name: name,
-    role: role,
-    paid: false,
-    amount_paid_pence: 0,
-  };
-
-  // Only add email if provided
-  if (safe.email) {
-    payload.email = safe.email;
+  if (String(role).toLowerCase() !== "captain") {
+    throw new Error("Direct member creation is limited to the founding captain. Use join or ManCo add instead.");
   }
 
-  console.log("[memberRepo] createMember payload:", JSON.stringify(payload, null, 2));
+  console.log("[memberRepo] createMember via create_society_founder_member", {
+    societyId,
+    name,
+  });
 
-  const { data: row, error } = await supabase
-    .from("members")
-    .insert(payload)
-    .select("id")
-    .single();
+  const { data: memberId, error } = await supabase.rpc("create_society_founder_member", {
+    p_society_id: societyId,
+    p_name: name,
+    p_email: safe.email ?? null,
+  });
 
   if (error) {
     console.error("[memberRepo] createMember failed:", {
@@ -166,17 +157,15 @@ export async function createMember(
       hint: error.hint,
       code: error.code,
     });
-
-    // Provide helpful error for RLS failures
-    if (error.code === "42501" || error.code === "403" || error.message?.includes("row-level security")) {
-      throw new Error("Permission denied. You can only add yourself as a member.");
-    }
-
     throw new Error(error.message || "Failed to create member");
   }
 
-  console.log("[memberRepo] createMember success:", row?.id);
-  return row.id;
+  if (!memberId) {
+    throw new Error("Failed to create member");
+  }
+
+  console.log("[memberRepo] createMember success:", memberId);
+  return String(memberId);
 }
 
 /**

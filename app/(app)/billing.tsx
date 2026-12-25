@@ -19,9 +19,8 @@ import { Toast } from "@/components/ui/Toast";
 import { useBootstrap } from "@/lib/useBootstrap";
 import { isCaptain } from "@/lib/rbac";
 import { supabase } from "@/lib/supabase";
-import { purchaseService } from "@/lib/billing/purchaseService";
+import { LICENCE_PURCHASE_UNAVAILABLE, purchaseService } from "@/lib/billing/purchaseService";
 import { getColors, spacing, radius, iconSize } from "@/lib/ui/theme";
-import { showAlert } from "@/lib/ui/alert";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -119,36 +118,9 @@ export default function BillingScreen() {
 
     setPurchasing(true);
     try {
-      // 1. Process IAP
       const result = await purchaseService.purchaseSocietyLicences(quantity);
-
-      if (!result.success) {
-        showToast(result.error || "Purchase failed. Please try again.", "error");
-        return;
-      }
-
-      // 2. Update Supabase seats_total via secure RPC
-      const { error: rpcError } = await supabase.rpc("increment_society_seats", {
-        p_society_id: society.id,
-        p_delta: quantity,
-      });
-
-      if (rpcError) {
-        console.error("[Billing] increment_society_seats error:", rpcError);
-        // The IAP succeeded but DB update failed – inform user
-        showAlert(
-          "Purchase Recorded",
-          `Your payment was successful (${quantity} licence${quantity > 1 ? "s" : ""}), but we couldn't update your seat count. Please contact support or try "Restore Purchases".`
-        );
-        return;
-      }
-
-      // 3. Optimistic local update, then confirm from DB
-      setSeatInfo((prev) => prev ? { ...prev, seats_total: prev.seats_total + quantity } : prev);
-      await fetchSeatInfo();
-
-      showToast(`${quantity} licence${quantity > 1 ? "s" : ""} purchased successfully!`, "success");
-      setQuantity(1);
+      showToast(result.error || LICENCE_PURCHASE_UNAVAILABLE, "error");
+      return;
     } catch (e: any) {
       console.error("[Billing] handlePurchase error:", e);
       showToast(e?.message || "Something went wrong. Please try again.", "error");
@@ -418,15 +390,12 @@ export default function BillingScreen() {
           Confirm Purchase
         </PrimaryButton>
 
-        {/* Dev mode notice */}
-        {__DEV__ && (
-          <InlineNotice
-            variant="info"
-            message="Dev Mode"
-            detail="Purchases are simulated in development. No real charges."
-            style={{ marginTop: spacing.base }}
-          />
-        )}
+        <InlineNotice
+          variant="warning"
+          message="Purchases unavailable"
+          detail={LICENCE_PURCHASE_UNAVAILABLE}
+          style={{ marginTop: spacing.base }}
+        />
       </AppCard>
 
       {/* Restore + Legal */}
