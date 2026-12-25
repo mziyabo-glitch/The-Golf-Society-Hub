@@ -19,6 +19,7 @@ function makePayload(playerCount: number): TeeSheetData {
     eventName: "Test Event",
     eventDate: "2026-06-25",
     courseName: "Test Course",
+    format: "stableford",
     startTime: "12:00",
     teeTimeInterval: 7,
     players,

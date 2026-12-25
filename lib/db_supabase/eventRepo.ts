@@ -425,8 +425,7 @@ export async function createEvent(
       .eq("id", payload.tee_id)
       .maybeSingle();
     if (!teeRow) {
-      console.warn("[eventRepo] createEvent: tee_id not found in course_tees, clearing:", payload.tee_id);
-      payload.tee_id = null;
+      throw new Error("Selected tee was not found. Reload course tees and choose a tee again.");
     }
   }
 
@@ -440,14 +439,7 @@ export async function createEvent(
 
   if (error) {
     if ((error as any).code === "23503" && payload.tee_id != null) {
-      console.warn("[eventRepo] createEvent: FK violation on tee_id, retrying with tee_id=null:", payload.tee_id);
-      payload.tee_id = null;
-      const retry = await eventSupabase.from("events").insert(payload).select().single();
-      if (retry.error) {
-        console.error("[eventRepo] createEvent retry failed:", retry.error.message);
-        throw new Error(retry.error.message || "Failed to create event");
-      }
-      row = retry.data;
+      throw new Error("Selected tee is not valid for this course. Reload course tees and choose a tee again.");
     } else {
       console.error("[eventRepo] createEvent failed:", {
         message: error.message,
@@ -569,8 +561,7 @@ export async function updateEvent(
       .eq("id", payload.tee_id)
       .maybeSingle();
     if (!teeRow) {
-      console.warn("[eventRepo] updateEvent: tee_id not found in course_tees, clearing:", payload.tee_id);
-      payload.tee_id = null;
+      throw new Error("Selected tee was not found. Reload course tees and choose a tee again.");
     }
   }
 
@@ -584,18 +575,7 @@ export async function updateEvent(
 
   if (error) {
     if ((error as any).code === "23503" && payload.tee_id != null) {
-      console.warn("[eventRepo] updateEvent: FK violation on tee_id, retrying with tee_id=null:", payload.tee_id);
-      payload.tee_id = null;
-      const retry = await eventSupabase
-        .from("events")
-        .update(payload)
-        .eq("id", eventId)
-        .select("id, player_ids, tee_time_start, tee_time_interval, tee_time_published_at");
-      if (retry.error) {
-        console.error("[eventRepo] updateEvent retry failed:", retry.error.message);
-        throw new Error(retry.error.message || "Failed to update event");
-      }
-      data = retry.data;
+      throw new Error("Selected tee is not valid for this course. Reload course tees and choose a tee again.");
     } else {
       console.error("[eventRepo] updateEvent failed:", {
         message: error.message,

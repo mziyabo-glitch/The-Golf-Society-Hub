@@ -19,12 +19,12 @@ export type TeeAssignment = "men" | "ladies" | null;
 
 export type EditorGroupRow = {
   groupNumber: number;
-  players: EditorGuestPlayer & {
+  players: (EditorGuestPlayer & {
     teeAssignment?: TeeAssignment;
     manualGenderSet?: boolean;
     manualTeeOverride?: TeeAssignment;
     societyLabel?: string | null;
-  }[];
+  })[];
 };
 
 export function policyByPlayerId(rows: TeeSheetPlayerPolicyRow[]): Map<string, TeeSheetPlayerPolicyRow> {

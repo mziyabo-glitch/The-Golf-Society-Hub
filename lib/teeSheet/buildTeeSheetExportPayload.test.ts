@@ -46,7 +46,15 @@ type CanonicalTeeSheetResult = {
   source: "tee_groups" | "joint_entries" | "computed_fallback";
   isJoint: boolean;
   published: boolean;
-  event: { id: string; name: string; date: string; society_id: string; courseName: string };
+  event: {
+    id: string;
+    name: string;
+    date: string;
+    society_id: string;
+    courseName: string;
+    format: "stableford" | "strokeplay_net" | "strokeplay_gross" | "medal";
+    classification: "general" | "oom" | "major" | "friendly";
+  };
   jointParticipatingSocieties?: { society_id: string; society_name?: string | null }[];
   groups: {
     groupNumber: number;
@@ -69,7 +77,9 @@ function canonical(overrides: Partial<CanonicalTeeSheetResult> = {}): CanonicalT
       date: "2026-06-01",
       society_id: "soc1",
       courseName: "Millbrook",
-    } as CanonicalTeeSheetResult["event"],
+      format: "stableford",
+      classification: "oom",
+    },
     groups: [
       {
         groupNumber: 2,

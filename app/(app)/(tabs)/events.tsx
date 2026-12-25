@@ -122,6 +122,7 @@ export default function EventsScreen() {
   const createAction = useAsyncAction();
   const paramsHandledRef = useRef(false);
   const lastLoadAtRef = useRef(0);
+  const lastLoadedSocietyIdRef = useRef<string | null>(null);
 
   const [events, setEvents] = useState<EventDoc[]>([]);
   const [listSegment, setListSegment] = useState<EventsListSegment>("upcoming");
@@ -307,8 +308,15 @@ export default function EventsScreen() {
       setLoading(false);
       return;
     }
-    if (Date.now() - lastLoadAtRef.current < 5000) return;
+    if (
+      Date.now() - lastLoadAtRef.current < 5000 &&
+      lastLoadedSocietyIdRef.current === sid &&
+      !opts?.silent
+    ) {
+      return;
+    }
     lastLoadAtRef.current = Date.now();
+    lastLoadedSocietyIdRef.current = sid;
     console.log("[events] Loading events for society:", sid);
     if (opts?.silent) setRefreshing(true);
     else setLoading(true);

@@ -436,7 +436,7 @@ export function formatJointAttendeePaymentLabel(sources: JointAttendeeSource[]):
     .join(" / ");
 }
 
-function representativeSocietyIdFromMergedSignup(row: MergedJointSignup): string | null {
+function representativeSocietyIdFromMergedSignup(row: Pick<MergedJointSignup, "registrations">): string | null {
   const identities = row.registrations.map((r) =>
     signupIdentityFromRegistration(r as JointEventRegistrationRow),
   );
@@ -453,7 +453,7 @@ function applyAttendeeSourceLabels(
   const collapsed = collapseJointAttendeeSources(row.sources, { displayName: row.displayName });
   const repSocietyId =
     opts?.representativeSocietyId ??
-    (row.registrations.length > 0 ? representativeSocietyIdFromMergedSignup(row as MergedJointSignup) : null);
+    (row.registrations.length > 0 ? representativeSocietyIdFromMergedSignup(row) : null);
   return {
     sources: collapsed,
     sourceLabel: formatJointAttendeeSourceLabel(collapsed, {
@@ -538,12 +538,6 @@ function mergeAttendeeRows(
   const repSocietyId =
     primary.registrations.length > 0
       ? representativeSocietyIdFromMergedSignup({
-          key: primary.key,
-          displayName: primary.displayName,
-          societyBadge: primary.societyBadge,
-          societyIds: primary.sources.map((s) => s.societyId),
-          mergedMemberIds: primary.registrations.map((r) => String(r.member_id)),
-          representativeMemberId: String(primary.registrations[0]?.member_id ?? ""),
           registrations: primary.registrations,
         })
       : (primary.sources[0]?.societyId ?? secondary.sources[0]?.societyId ?? null);

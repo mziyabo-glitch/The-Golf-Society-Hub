@@ -9,18 +9,15 @@
 
 import { useCallback, useState } from "react";
 import { useBootstrap } from "@/lib/useBootstrap";
-import { isCaptain } from "@/lib/rbac";
 import { isPro } from "@/lib/sinbookEntitlement";
+import { memberHasPaidAccess } from "@/lib/access/paidAccessRules";
 
 export function usePaidAccess() {
   const { member, societyId } = useBootstrap();
   const [modalVisible, setModalVisible] = useState(false);
 
-  const hasSeat = (member as any)?.has_seat === true;
-  const captain = isCaptain(member as any);
   const sinbookPro = isPro();
-
-  const canUsePaidFeatures = hasSeat || captain || sinbookPro;
+  const canUsePaidFeatures = memberHasPaidAccess(member as { id: string; role?: string; roles?: string[]; has_seat?: boolean | null }) || sinbookPro;
   const needsLicence = !!member && !!societyId && !canUsePaidFeatures;
 
   /** Call before any paid action. Returns false (and opens modal) if blocked. */

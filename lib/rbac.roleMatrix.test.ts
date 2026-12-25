@@ -106,7 +106,9 @@ describe("RBAC role matrix (Phase 6)", () => {
         isPlatformAdmin: true,
       });
       expect(result.allowed).toBe(true);
-      expect(result.via).toBe("platform_admin");
+      if (result.allowed) {
+        expect(result.via).toBe("platform_admin");
+      }
     });
   });
 });

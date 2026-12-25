@@ -3,7 +3,7 @@ import {
   calcPlayingHandicap,
   DEFAULT_ALLOWANCE,
 } from "@/lib/whs";
-import { groupPlayers, type PlayerGroup } from "@/lib/teeSheetGrouping";
+import { groupPlayers } from "@/lib/teeSheetGrouping";
 import type { TeeSheetData } from "@/lib/teeSheetPdf";
 import { resolveTeeAssignment, teeSettingsForAssignment } from "@/lib/teeSheet/teeAssignment";
 import type { PosterGroup, PosterPlayer } from "@/lib/teeSheet/TeeSheetPoster";
@@ -34,7 +34,7 @@ export function buildTeeSheetPages(data: TeeSheetData): TeeSheetPosterPage[] {
     };
   });
 
-  let groups: PlayerGroup[];
+  let groups: { groupNumber: number; players: PosterPlayer[]; teeTime?: string | null }[];
   if (data.preGrouped) {
     const groupMap = new Map<number, { players: PosterPlayer[]; teeTime?: string | null }>();
     data.players.forEach((player, idx) => {
@@ -54,7 +54,17 @@ export function buildTeeSheetPages(data: TeeSheetData): TeeSheetPosterPage[] {
         teeTime: grouped.teeTime ?? undefined,
       }));
   } else {
-    groups = groupPlayers(playersWithHandicaps, true);
+    const grouped = groupPlayers(playersWithHandicaps, true);
+    const byId = new Map(playersWithHandicaps.map((p) => [p.id, p]));
+    groups = grouped.map((g) => ({
+      groupNumber: g.groupNumber,
+      teeTime: g.teeTime,
+      players: g.players.map((p) => byId.get(p.id) ?? {
+        ...p,
+        gender: null,
+        teeAssignment: null,
+      }),
+    }));
   }
 
   const baseStartTime = isValidTime(data.startTime) ? data.startTime! : "08:00";

@@ -102,7 +102,7 @@ if (!eventId) {
     fail("get_public_event_invite_summary returned no row");
   }
   const parts = Array.isArray(row.participant_society_ids) ? row.participant_society_ids : [];
-  ok(`invite summary loaded: event_id=${row.event_id} participants=${parts.length} host_join_code=${row.host_society_join_code ? "set" : "null"}`);
+  ok(`invite summary loaded: event_id=${row.event_id} participants=${parts.length}`);
   if (parts.length > 1) {
     console.log("[verify-invite-rsvp] NOTE: joint-style event (multiple participant_society_ids) — resolver counts members only where society_id = ANY(participants ∪ host fallback).");
   }

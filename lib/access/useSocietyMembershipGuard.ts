@@ -7,9 +7,10 @@
 // that occur during post-join bootstrap refresh. It uses a generous grace
 // period and multiple retries before clearing profile pointers.
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "expo-router";
 import { useBootstrap } from "@/lib/useBootstrap";
+import { membershipGuardRedirecting } from "@/lib/access/membershipGuardRedirect";
 
 const RETRY_BACKOFF_MS = [300, 800, 1600, 2500, 3500] as const;
 const CLEAR_AFTER_MS = 10_000;
@@ -55,6 +56,7 @@ export function useSocietyMembershipGuard(): GuardResult {
   const pathname = usePathname();
 
   const redirected = useRef(false);
+  const [redirecting, setRedirecting] = useState(false);
   const trackedSocietyId = useRef<string | null>(null);
   const missingSinceMs = useRef<number | null>(null);
   const retryCount = useRef(0);
@@ -76,6 +78,7 @@ export function useSocietyMembershipGuard(): GuardResult {
       missingSinceMs.current = null;
       retryCount.current = 0;
       redirected.current = false;
+      setRedirecting(false);
     }
 
     if (loading || membershipLoading) return;
@@ -91,6 +94,7 @@ export function useSocietyMembershipGuard(): GuardResult {
       missingSinceMs.current = null;
       retryCount.current = 0;
       redirected.current = false;
+      setRedirecting(false);
       return;
     }
 
@@ -128,6 +132,7 @@ export function useSocietyMembershipGuard(): GuardResult {
 
     console.warn("[MembershipGuard] clearing stale pointer", { activeSocietyId, elapsedMs });
     redirected.current = true;
+    setRedirecting(true);
     setActiveSociety(null, null)
       .catch((e) => console.error("[MembershipGuard] clear error:", e));
   }, [loading, membershipLoading, hasSociety, hasMember, inMembershipsList, setActiveSociety, activeSocietyId, refresh, onToolRoute]);
@@ -135,6 +140,6 @@ export function useSocietyMembershipGuard(): GuardResult {
   return {
     loading: loading || membershipLoading,
     isMember,
-    redirecting: redirected.current && !isMember,
+    redirecting: membershipGuardRedirecting(redirecting, isMember),
   };
 }

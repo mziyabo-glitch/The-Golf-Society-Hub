@@ -25,6 +25,7 @@ import { PwaInstallNotice } from "@/components/pwa/PwaInstallNotice";
 import { isWebRuntime } from "@/lib/pwa/runtime";
 import { registerAppServiceWorker } from "@/lib/pwa/serviceWorkerRegistration";
 import { isAdminRoute, isToolRoute } from "@/lib/rootRouteExemptions";
+import { isSafeAppInternalPath } from "@/lib/safeAppPath";
 
 const APP_TABS = "/(app)/(tabs)";
 const JOIN_FLOW_SEGMENTS = new Set(["onboarding", "join", "join-society", "invite"]);
@@ -210,7 +211,7 @@ function RootNavigator() {
     const routeSignedInUser = async () => {
       const pendingPostAuth = await consumePendingPostAuthRedirect();
       if (!active) return;
-      if (pendingPostAuth && pendingPostAuth.startsWith("/")) {
+      if (pendingPostAuth && isSafeAppInternalPath(pendingPostAuth)) {
         console.log("[_layout:redirect] decision=pending_post_auth_redirect", { pendingPostAuth });
         blurWebActiveElement();
         router.replace(pendingPostAuth as never);

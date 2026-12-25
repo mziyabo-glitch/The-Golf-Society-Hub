@@ -210,6 +210,7 @@ export function useHomeDashboard() {
 
   const cacheKey = societyId ? `society:${societyId}:home-summary` : null;
   const lastLoadAtRef = useRef(0);
+  const lastLoadedSocietyIdRef = useRef<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!societyId || (!memberHasSeat && !memberIsCaptain)) {
@@ -217,8 +218,9 @@ export function useHomeDashboard() {
       return;
     }
 
-    if (Date.now() - lastLoadAtRef.current < 5000) return;
+    if (Date.now() - lastLoadAtRef.current < 5000 && lastLoadedSocietyIdRef.current === societyId) return;
     lastLoadAtRef.current = Date.now();
+    lastLoadedSocietyIdRef.current = societyId;
     setRefreshing(events.length > 0 || members.length > 0 || oomStandings.length > 0);
     setDataLoading(!(events.length > 0 || members.length > 0 || oomStandings.length > 0));
     setLoadError(null);
@@ -328,6 +330,7 @@ export function useHomeDashboard() {
   useFocusEffect(
     useCallback(() => {
       if (societyId && (memberHasSeat || memberIsCaptain)) {
+        lastLoadAtRef.current = 0;
         loadData();
       }
       // Refetch per-pool confirmed counts / effective pot when returning to Home (e.g. after Pot Master changes).
@@ -941,8 +944,8 @@ export function useHomeDashboard() {
       await markMePaid(nextEvent.id, memberId, paid, societyId);
       const refreshed = await getMyRegistration(nextEvent.id, memberId);
       setMyReg(refreshed);
-    } catch {
-      // silently degrade
+    } catch (e: unknown) {
+      setRegError(e instanceof Error ? e.message : "Could not update payment status. Please try again.");
     } finally {
       setRegBusy(false);
     }

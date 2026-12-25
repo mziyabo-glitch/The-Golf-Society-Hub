@@ -8,7 +8,13 @@ export type TeeIndicator = {
   label: string;
 };
 
-export function resolveTeeAssignment(player: TeeSheetPlayer): TeeAssignment {
+export function resolveTeeAssignment(player: {
+  name?: string;
+  id?: string;
+  handicapIndex?: number | null;
+  gender?: TeeSheetPlayer["gender"];
+  teeAssignment?: TeeSheetPlayer["teeAssignment"];
+}): TeeAssignment {
   // Policy: sex is authoritative when present.
   if (player.gender === "female") return "ladies";
   if (player.gender === "male") return "men";
@@ -43,7 +49,10 @@ export function teeIndicatorForAssignment(data: TeeSheetData, assignment: TeeAss
 }
 
 export function needsTeePolicyConfirmation(player: Pick<TeeSheetPlayer, "gender" | "teeAssignment">): boolean {
-  const assignment = resolveTeeAssignment(player);
+  const assignment = resolveTeeAssignment({
+    gender: player.gender,
+    teeAssignment: player.teeAssignment,
+  });
   return player.gender == null || assignment == null;
 }
 

@@ -3,6 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { AuthScreen } from "@/components/AuthScreen";
 import { storePendingPostAuthRedirect } from "@/lib/pendingPostAuthRedirect";
+import { isSafeAppInternalPath } from "@/lib/safeAppPath";
 import { useBootstrap } from "@/lib/useBootstrap";
 import { blurWebActiveElement } from "@/lib/ui/focus";
 
@@ -15,7 +16,7 @@ export default function PublicSignInScreen() {
   const { isSignedIn, authRestoring } = useBootstrap();
   const params = useLocalSearchParams<{ next?: string | string[] }>();
   const nextRaw = Array.isArray(params.next) ? params.next[0] : params.next;
-  const next = typeof nextRaw === "string" && nextRaw.startsWith("/") ? nextRaw : null;
+  const next = typeof nextRaw === "string" && isSafeAppInternalPath(nextRaw) ? nextRaw : null;
 
   useEffect(() => {
     if (next) void storePendingPostAuthRedirect(next);

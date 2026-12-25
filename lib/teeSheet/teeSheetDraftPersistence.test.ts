@@ -120,7 +120,10 @@ describe("teeSheet draft persistence helpers", () => {
     const withPool = hydrateEditorGroupsWithPaidGuests(saved, [paidGuest]);
     expect(withPool[0]?.players.some((p) => p.id === guestPlayerId("g1"))).toBe(true);
 
-    const onlyPool = ensurePaidGuestsInEditorGroups([], [paidGuest]);
+    const onlyPool = ensurePaidGuestsInEditorGroups(
+      [] as { groupNumber: number; players: { id: string; name: string; handicapIndex: number | null; gender: "male" | "female" | null }[] }[],
+      [paidGuest],
+    );
     expect(onlyPool[0]?.players[0]?.id).toBe(guestPlayerId("g1"));
   });
 

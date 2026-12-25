@@ -22,6 +22,7 @@ vi.mock("@/lib/db_supabase/teeGroupsRepo", () => ({
 
 vi.mock("@/lib/db_supabase/eventRegistrationRepo", () => ({
   getEventRegistrations: vi.fn(),
+  getJointEventRegistrations: vi.fn().mockResolvedValue([]),
   scopeEventRegistrations: vi.fn((regs: unknown[]) => regs),
   isTeeSheetEligible: () => false,
 }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/db_supabase/eventGuestRepo", () => ({
 vi.mock("@/lib/db_supabase/memberRepo", () => ({
   getMembersBySocietyId: vi.fn(),
   getMembersByIds: vi.fn().mockResolvedValue([]),
+  getJointEventMemberVisibility: vi.fn().mockResolvedValue([]),
 }));
 
 import { getEvent } from "@/lib/db_supabase/eventRepo";
