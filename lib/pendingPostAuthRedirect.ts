@@ -4,6 +4,7 @@
 import { Platform } from "react-native";
 
 import { supabaseStorage } from "@/lib/supabaseStorage";
+import { isSafeAppInternalPath } from "@/lib/safeAppPath";
 
 const KEY = "pending-post-auth-redirect";
 const WEB_STORAGE_KEY = `gsh:${KEY}`;
@@ -25,7 +26,7 @@ function webRemove(): void {
 
 export async function storePendingPostAuthRedirect(path: string): Promise<void> {
   const p = String(path || "").trim();
-  if (!p.startsWith("/")) return;
+  if (!isSafeAppInternalPath(p)) return;
   if (Platform.OS === "web") {
     webSet(p);
     return;

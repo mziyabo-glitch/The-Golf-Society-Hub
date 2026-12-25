@@ -11,7 +11,7 @@ export async function GET(req: Request) {
       return Response.json({ error: "Missing course id" }, { status: 400 });
     }
 
-    const apiKey = process.env.GOLF_API_KEY ?? process.env.NEXT_PUBLIC_GOLF_API_KEY;
+    const apiKey = process.env.GOLF_API_KEY;
 
     if (!apiKey) {
       return Response.json(

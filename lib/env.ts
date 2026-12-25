@@ -6,7 +6,6 @@ export const GOLF_API_KEY =
   process.env.EXPO_PUBLIC_GOLFCOURSE_API_KEY ||
   process.env.GOLFCOURSE_API_KEY ||
   process.env.EXPO_PUBLIC_GOLF_API_KEY ||
-  process.env.NEXT_PUBLIC_GOLF_API_KEY ||
   "";
 
 /** OpenWeatherMap (or compatible) — enables in-app forecast when set. Falls back to Open-Meteo when empty. */

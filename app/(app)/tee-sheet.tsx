@@ -59,7 +59,11 @@ import {
   upsertTeeSheetPlayerPolicy,
   type TeeSheetPlayerPolicyRow,
 } from "@/lib/db_supabase/teeGroupsRepo";
-import { guestPlayerId, parseGuestPlayerId } from "@/lib/teeSheetEligibility";
+import {
+  guestPlayerId,
+  parseGuestPlayerId,
+  sanitizePlayerGroupsForTeeSheetSave,
+} from "@/lib/teeSheetEligibility";
 import {
   editorGuestPlayerFromDoc,
   hydratePersistedEditorGroupsWithGuestAssignments,
@@ -731,6 +735,11 @@ export default function TeeSheetScreen() {
     [eligibleMemberIds],
   );
 
+  const eligiblePaidGuestIdSet = useMemo(
+    () => new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
+    [eligiblePaidGuests],
+  );
+
   const availablePlayerPoolItems = useMemo(() => {
     const selectedSet = new Set(selectedPlayerIds.map(String));
     return playerPoolItemsAll.filter((item) => {
@@ -738,7 +747,10 @@ export default function TeeSheetScreen() {
       const guestPid = item.kind === "guest" ? guestPlayerId(item.id) : "";
       if (selectedSet.has(memberId) || playersInGroupsSet.has(memberId)) return false;
       if (guestPid && playersInGroupsSet.has(guestPid)) return false;
-      if (!isJointEventTeeSheet && item.kind === "member" && !eligibleMemberIdSet.has(memberId)) {
+      if (item.kind === "member" && !eligibleMemberIdSet.has(memberId)) {
+        return false;
+      }
+      if (item.kind === "guest" && !eligiblePaidGuestIdSet.has(guestPid)) {
         return false;
       }
       return true;
@@ -747,8 +759,8 @@ export default function TeeSheetScreen() {
     playerPoolItemsAll,
     selectedPlayerIds,
     playersInGroupsSet,
-    isJointEventTeeSheet,
     eligibleMemberIdSet,
+    eligiblePaidGuestIdSet,
   ]);
 
   const filteredPlayerPoolItems = useMemo(
@@ -1699,6 +1711,7 @@ export default function TeeSheetScreen() {
       router,
       society?.name,
       societyId,
+      selectedEventId,
       startTime,
       teeInterval,
     ],
@@ -1782,10 +1795,27 @@ export default function TeeSheetScreen() {
       };
 
       if (isJointSave) {
+        const sanitizedJointGroups = sanitizePlayerGroupsForTeeSheetSave(nonEmptyGroups, {
+          eligibleMemberIds: new Set(eligibleMemberIds.map(String)),
+          eligibleGuestPlayerIds: new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
+        });
+        if (sanitizedJointGroups.flatMap((g) => g.players).length !== nonEmptyGroups.flatMap((g) => g.players).length) {
+          if (!opts?.quiet) {
+            setNotice({
+              type: "error",
+              message: "Tee sheet has ineligible players",
+              detail: "Only players with status 'in' and paid can be saved.",
+            });
+          }
+          return false;
+        }
         const finalPlayerIds = groupsToPlayerIdsFrom(nonEmptyGroups);
         const mismatch = validateGroupsMatchSelectedIds(nonEmptyGroups, editor.selectedPlayerIds);
-        if (__DEV__ && mismatch) {
-          console.warn("[teesheet] save mismatch warning", { eventId, mismatch });
+        if (mismatch) {
+          if (!opts?.quiet) {
+            setNotice({ type: "error", message: "Tee sheet out of sync", detail: mismatch });
+          }
+          return false;
         }
         const replaceRows = await buildJointExpandedReplaceRows(
           nonEmptyGroups,
@@ -1930,6 +1960,21 @@ export default function TeeSheetScreen() {
       if (mismatchStd) {
         if (!opts?.quiet) {
           setNotice({ type: "error", message: "Tee sheet out of sync", detail: mismatchStd });
+        }
+        return false;
+      }
+
+      const sanitizedStdGroups = sanitizePlayerGroupsForTeeSheetSave(nonEmptyGroups, {
+        eligibleMemberIds: new Set(eligibleMemberIds.map(String)),
+        eligibleGuestPlayerIds: new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
+      });
+      if (sanitizedStdGroups.flatMap((g) => g.players).length !== nonEmptyGroups.flatMap((g) => g.players).length) {
+        if (!opts?.quiet) {
+          setNotice({
+            type: "error",
+            message: "Tee sheet has ineligible players",
+            detail: "Only players with status 'in' and paid can be saved.",
+          });
         }
         return false;
       }
@@ -2281,6 +2326,14 @@ export default function TeeSheetScreen() {
 
   const addGuestToField = (guest: EventGuest) => {
     const id = guestPlayerId(guest.id);
+    if (guest.paid !== true) {
+      setNotice({
+        type: "error",
+        message: "Guest is not tee-sheet eligible",
+        detail: "Only paid guests can be added to this tee sheet.",
+      });
+      return;
+    }
     if (groups.some((g) => g.players.some((p) => String(p.id) === id))) return;
     const player = editorGuestPlayerFromDoc(guest);
     setGroups((prev) => {
@@ -2308,7 +2361,7 @@ export default function TeeSheetScreen() {
   const addPlayerToField = (m: MemberDoc) => {
     const id = String(m.id);
     if (!id || selectedPlayerIds.includes(id)) return;
-    if (!isJointEventTeeSheet && !new Set(eligibleMemberIds.map(String)).has(id)) {
+    if (!new Set(eligibleMemberIds.map(String)).has(id)) {
       setNotice({
         type: "error",
         message: "Player is not tee-sheet eligible",

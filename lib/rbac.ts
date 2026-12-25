@@ -147,7 +147,7 @@ export const getPermissionsForMember = (
  */
 /** Captain/Treasurer/Secretary/Handicapper in a specific society (from memberships list — avoids wrong row when user is in multiple clubs). */
 export function canManageEventPaymentsForSociety(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   activeSocietyId: string | null | undefined,
 ): boolean {
   if (!activeSocietyId || !memberships?.length) return false;
@@ -164,7 +164,7 @@ export function canManageEventPaymentsForSociety(
 
 /** Captain / Treasurer / Secretary in the active society — payment share / PDF only. */
 export function canShareEventPaymentListsForSociety(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   activeSocietyId: string | null | undefined,
 ): boolean {
   if (!activeSocietyId || !memberships?.length) return false;
@@ -176,7 +176,7 @@ export function canShareEventPaymentListsForSociety(
 
 /** Captain / Handicapper in the active society — attendee CSV export. */
 export function canExportEventAttendeesForSociety(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   activeSocietyId: string | null | undefined,
 ): boolean {
   if (!activeSocietyId || !memberships?.length) return false;
@@ -188,7 +188,7 @@ export function canExportEventAttendeesForSociety(
 
 /** Same roles as `mark_event_paid` / `admin_add_member_to_event` (per active society membership). */
 export function canManageEventRosterForSociety(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   activeSocietyId: string | null | undefined,
 ): boolean {
   return canManageEventPaymentsForSociety(memberships, activeSocietyId);
@@ -199,7 +199,7 @@ export function canManageEventRosterForSociety(
  * Matches server checks for prize pool availability and manager assignment.
  */
 export function isCaptainInLinkedSocietiesForEvent(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   participantSocietyIds: string[],
   hostSocietyId: string | null | undefined,
   activeSocietyFallback: string | null | undefined,
@@ -225,7 +225,7 @@ export function isCaptainInLinkedSocietiesForEvent(
  * Used for invite sharing and prize-pool manager assignment visibility on event detail.
  */
 export function isCaptainOrSecretaryInLinkedSocietiesForEvent(
-  memberships: { societyId: string; role: string }[] | null | undefined,
+  memberships: readonly { societyId: string; role: string }[] | null | undefined,
   participantSocietyIds: string[],
   hostSocietyId: string | null | undefined,
   activeSocietyFallback: string | null | undefined,

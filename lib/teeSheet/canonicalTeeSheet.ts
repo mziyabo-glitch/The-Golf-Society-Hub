@@ -23,6 +23,7 @@ import {
 } from "@/lib/db_supabase/teeGroupsRepo";
 import {
   getEventRegistrations,
+  getJointEventRegistrations,
   isTeeSheetEligible,
   scopeEventRegistrations,
 } from "@/lib/db_supabase/eventRegistrationRepo";
@@ -35,6 +36,7 @@ import type { EventGuest } from "@/lib/db_supabase/eventGuestRepo";
 import {
   eligibleMemberIdSetFromRegistrations,
   filterTeeGroupPlayersForEligibility,
+  jointScopedRegsAndEligibleSet,
   guestPlayerId,
   isTeeSheetEligibleGuest,
   parseGuestPlayerId,
@@ -505,23 +507,41 @@ export async function loadCanonicalTeeSheet(
     }
 
     let groups = jointGroupsToCanonical(teeSheet);
-    const [jointTeeGroups, jointGuestAssignments, jointGuests] = await Promise.all([
+    const [jointTeeGroups, jointGuestAssignments, jointGuests, jointRegs] = await Promise.all([
       getTeeGroups(eventId),
       getTeeGroupPlayers(eventId).then((rows) =>
         rows.filter((r) => parseGuestPlayerId(String(r.player_id)) != null),
       ),
       getEventGuests(eventId),
+      getJointEventRegistrations(eventId),
     ]);
+    const participantSocietyIds =
+      jd?.participating_societies?.map((s) => s.society_id).filter(Boolean) ?? [];
+    const jointEligible = jointScopedRegsAndEligibleSet(jointRegs, participantSocietyIds);
+    if (!preserveDraftPlayers) {
+      groups = groups
+        .map((g) => ({
+          ...g,
+          players: g.players.filter((p) => {
+            const id = String(p.id);
+            if (id.startsWith("guest-")) return teeSheetEligibleGuestPlayerIds(jointGuests).has(id);
+            return jointEligible.eligibleIds.has(id);
+          }),
+        }))
+        .filter((g) => g.players.length > 0);
+    }
     if (jointGuestAssignments.length > 0) {
       groups = mergeGuestTeeAssignmentsIntoCanonical(
         groups,
         jointTeeGroups,
         jointGuestAssignments,
         jointGuests,
-        {
-          eligibleMemberIds: new Set(),
-          eligibleGuestPlayerIds: teeSheetEligibleGuestPlayerIds(jointGuests),
-        },
+        preserveDraftPlayers
+          ? { eligibleMemberIds: new Set(), preserveAllSavedRows: true }
+          : {
+              eligibleMemberIds: jointEligible.eligibleIds,
+              eligibleGuestPlayerIds: teeSheetEligibleGuestPlayerIds(jointGuests),
+            },
       );
     }
     const flatIds = groups.flatMap((g) => g.players.map((p) => p.id));

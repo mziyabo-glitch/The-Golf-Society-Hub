@@ -808,12 +808,9 @@ export default function FreePlayRoundDetailScreen() {
   useEffect(() => {
     return () => {
       if (holeSaveClearRef.current) clearTimeout(holeSaveClearRef.current);
-      for (const t of holePersistTimersRef.current.values()) {
-        clearTimeout(t);
-      }
-      holePersistTimersRef.current.clear();
+      void flushPendingDebouncedHoleScores();
     };
-  }, []);
+  }, [flushPendingDebouncedHoleScores]);
 
   useEffect(() => {
     setCurrentHole((h) => Math.min(Math.max(1, h), maxHoleNumber));

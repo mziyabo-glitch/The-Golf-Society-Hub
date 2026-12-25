@@ -64,7 +64,7 @@ export function dedupeEventResultsPreferLatest(rows: EventResultDoc[]): EventRes
  * Merges duplicate `event_results` that share the same joint person key (e.g. dual member ids
  * incorrectly both scoped to one society, or legacy duplicate rows).
  */
-function dedupeEventResultRowsByJointPersonKey<
+export function dedupeEventResultRowsByJointPersonKey<
   T extends {
     member_id: string;
     updated_at?: string;
@@ -92,6 +92,23 @@ function dedupeEventResultRowsByJointPersonKey<
     }
   }
   return [...byKey.values()];
+}
+
+/** One scoring row per real person per event, matching the OoM results log. */
+export function dedupeOomRowsByPersonAndEvent<
+  T extends { event_id: string; member_id: string; updated_at?: string },
+>(rows: T[], membersById: Map<string, MemberDoc>): T[] {
+  const byEvent = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = byEvent.get(row.event_id) ?? [];
+    list.push(row);
+    byEvent.set(row.event_id, list);
+  }
+  const out: T[] = [];
+  for (const eventRows of byEvent.values()) {
+    out.push(...dedupeEventResultRowsByJointPersonKey(eventRows, membersById));
+  }
+  return out;
 }
 
 function logOomMatrixDebugDev(params: {
@@ -356,7 +373,7 @@ export async function getOrderOfMeritFullFieldExport(
 
   let eventsData: any[] | null = null;
   if (eventIdSet.length > 0) {
-    const ev = await supabase.from("events").select("id, classification, is_oom").in("id", eventIdSet);
+    const ev = await supabase.from("events").select("id, classification, is_oom, scoring_results_status").in("id", eventIdSet);
     if (ev.error) {
       console.error("[resultsRepo] getOrderOfMeritFullFieldExport events failed:", ev.error);
       throw new Error(ev.error.message || "Failed to load events");
@@ -408,13 +425,19 @@ export async function getOrderOfMeritFullFieldExport(
     ]),
   );
 
-  const oomRows = filterRowsWithKnownMembers(rows, membersMap);
+  const grossRoundEventIds = await fetchEventIdsWithAnyPlayerRound(supabase, eventIdSet);
+  const oomEligibleEventIds = buildOomEligibleEventIdSet(eventsData ?? [], grossRoundEventIds);
+  const oomRows = dedupeOomRowsByPersonAndEvent(
+    filterRowsWithKnownMembers(rows, membersMap),
+    membersMap,
+  );
 
   type PersonAgg = { totalPoints: number; eventIds: Set<string>; memberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
 
   oomRows.forEach((row: any) => {
     if (!oomEventIds.has(row.event_id)) return;
+    if (!oomEligibleEventIds.has(row.event_id)) return;
     if (!eventsMap.get(row.event_id)) return;
 
     const memberId = String(row.member_id);
@@ -867,7 +890,10 @@ export async function getOrderOfMeritTotals(
     ]),
   );
 
-  const oomRows = filterRowsWithKnownMembers(resultsData, membersMap);
+  const oomRows = dedupeOomRowsByPersonAndEvent(
+    filterRowsWithKnownMembers(resultsData, membersMap),
+    membersMap,
+  );
 
   // Filter to OOM events only (check both is_oom flag and classification for backward compatibility)
   // Use case-insensitive comparison for classification

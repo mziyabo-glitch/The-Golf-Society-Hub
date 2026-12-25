@@ -38,7 +38,6 @@ import { getJointEventDetail, mapJointEventToEventDoc } from "@/lib/db_supabase/
 import { getCache, setCache } from "@/lib/cache/clientCache";
 import {
   resolveEventAttendeesForDisplay,
-  summarizeJointEventAttendees,
   type JointEventAttendeeRow,
 } from "@/lib/jointEventAttendeeVisibility";
 import { buildSocietyIdToNameMap } from "@/lib/jointEventSocietyLabel";
@@ -56,6 +55,7 @@ import {
   type EventDetailQuickActionId,
 } from "@/lib/events/eventDetailScreenModel";
 import { resolveHomePlayingStatus } from "@/lib/home/homeNextEventPanelModel";
+import { summarizeSocietyAttendance } from "@/lib/societyAttendanceSummary";
 
 function formatEventDate(value?: string): string {
   if (!value?.trim()) return "Date TBD";
@@ -477,20 +477,14 @@ export default function EventOverviewScreen() {
   ]);
 
   const attendanceSummary = useMemo(() => {
-    if (detailIsJointEvent && participantSocietyIds.length >= 2) {
-      const summary = summarizeJointEventAttendees(jointEventAttendeeRows);
-      return {
-        inCount: summary.memberCount,
-        outCount: 0,
-        paidCount: summary.paidCount,
-        guestCount: summary.guestCount,
-      };
-    }
-    const inCount = registrations.filter((r) => r.status === "in").length;
-    const outCount = registrations.filter((r) => r.status === "out").length;
-    const paidCount = registrations.filter((r) => r.paid).length;
-    return { inCount, outCount, paidCount, guestCount };
-  }, [detailIsJointEvent, participantSocietyIds, jointEventAttendeeRows, registrations, guestCount]);
+    const societyGuestCount = societyId
+      ? allGuests.filter((g) => String(g.society_id) === String(societyId)).length
+      : guestCount;
+    return summarizeSocietyAttendance({
+      registrations,
+      guestCount: societyGuestCount,
+    });
+  }, [registrations, guestCount, allGuests, societyId]);
 
   const canViewTeeSheet = useMemo(() => {
     if (!event?.teeTimePublishedAt || !event.society_id || !societyId) return false;

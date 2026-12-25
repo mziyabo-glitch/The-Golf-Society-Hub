@@ -54,6 +54,7 @@ import { getCourseById } from "@/lib/golfApi";
 import { importCourse, type ImportedCourse } from "@/lib/importCourse";
 import { CourseTeeSelector } from "@/components/CourseTeeSelector";
 import { normalizeSlopeRating } from "@/lib/teeMetrics";
+import { resolveTeeIdForEventSave } from "@/lib/eventTeeSave";
 import { InlineNotice } from "@/components/ui/InlineNotice";
 import {
   menAndLadiesTeeOptions,
@@ -1837,22 +1838,19 @@ export default function ManageEventScreen() {
 
     // Validate tee_id: must exist in loaded tees for current course (events.tee_id FK → course_tees.id)
     let teeValidationMessage: string | null = null;
-    if (teeId && courseId && tees.length > 0) {
-      const teeExists = tees.some((t) => t.id === teeId);
-      if (!teeExists) {
-        console.warn("[event] tee_id not in loaded tees, saving null:", {
-          teeId,
-          courseId,
-          loadedTeeIds: tees.map((t) => t.id),
-          selectedTee: selectedTee ? { id: selectedTee.id, tee_name: selectedTee.tee_name } : null,
-        });
-        teeId = null;
-        setSelectedTee(null);
-        teeValidationMessage = "Selected tee no longer available for this course. Saving without tee selection.";
-      }
-    }
-    if (teeId && courseId && tees.length === 0) {
-      teeId = null;
+    const teeResolution = resolveTeeIdForEventSave({
+      teeId,
+      courseId,
+      loadedTeeIds: tees.map((t) => t.id),
+      teesLoaded: !teesLoading,
+      courseChanged: Boolean(courseChanged),
+      manualTee: showManualTee,
+      previousTeeId: event?.tee_id ?? null,
+    });
+    teeId = teeResolution.teeId;
+    if (teeResolution.clearedBecauseMissing) {
+      setSelectedTee(null);
+      teeValidationMessage = "Selected tee no longer available for this course. Saving without tee selection.";
     }
 
     // API-only IDs (api-course-*, api-tee-*) are not real DB UUIDs — don't save as FK
