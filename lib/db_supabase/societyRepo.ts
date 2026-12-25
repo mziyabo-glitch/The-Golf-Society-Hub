@@ -393,19 +393,21 @@ export async function resetSocietyData(societyId: string): Promise<void> {
     .eq("society_id", societyId);
   if (eErr) throw new Error(eErr.message);
 
-  // 4) Delete members
-  const { error: mErr } = await supabase
-    .from("members")
-    .delete()
-    .eq("society_id", societyId);
-  if (mErr) throw new Error(mErr.message);
-
-  // 5) Reset opening balance to 0
+  // 4) Reset opening balance while the captain membership still exists.
+  // Society UPDATE policies authorize current captain/treasurer roles, not
+  // societies.created_by, so this must run before member rows are deleted.
   const { error: sErr } = await supabase
     .from("societies")
     .update({ opening_balance_pence: 0 })
     .eq("id", societyId);
   if (sErr) throw new Error(sErr.message);
+
+  // 5) Delete members
+  const { error: mErr } = await supabase
+    .from("members")
+    .delete()
+    .eq("society_id", societyId);
+  if (mErr) throw new Error(mErr.message);
 }
 
 // =====================================================
