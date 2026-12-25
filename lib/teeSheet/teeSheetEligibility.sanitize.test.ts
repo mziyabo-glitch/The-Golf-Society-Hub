@@ -88,4 +88,29 @@ describe("joint tee sheet eligibility sanitize", () => {
     );
     expect(groups[0]?.players.map((p) => p.id)).toEqual(["aaa-zgs-unpaid"]);
   });
+
+  it("does not treat a same-name unpaid player in another society as eligible", () => {
+    const members = [
+      {
+        id: "m4-paid",
+        society_id: "m4",
+        user_id: "user-alex-paid",
+        email: "alex.paid@example.com",
+        name: "Alex Smith",
+      },
+      {
+        id: "zgs-unpaid-namesake",
+        society_id: "zgs",
+        name: "Alex Smith",
+      },
+    ];
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], members);
+    expect(eligibleMemberIds.has("zgs-unpaid-namesake")).toBe(false);
+
+    const groups = sanitizePlayerGroupsForTeeSheetSave(
+      [{ players: [{ id: "m4-paid" }, { id: "zgs-unpaid-namesake" }] }],
+      { eligibleMemberIds },
+    );
+    expect(groups[0]?.players.map((p) => p.id)).toEqual(["m4-paid"]);
+  });
 });

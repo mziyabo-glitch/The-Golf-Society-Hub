@@ -18,7 +18,6 @@ import {
 import { getEventGuests } from "@/lib/db_supabase/eventGuestRepo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
 import { resolveJointEventRegistrations } from "@/lib/jointEventAttendeeVisibility";
-import { dedupeJointMembers } from "@/lib/jointPersonDedupe";
 import {
   memberDocFromRegistrationRow,
   normalizeMemberDocId,
@@ -63,9 +62,21 @@ export function jointMembersForEligibilityExpansion(
   return [...byId.values()];
 }
 
+function jointEligibilityIdentityKeys(member: MemberDoc): string[] {
+  const keys: string[] = [];
+  const uid = member.user_id?.trim();
+  if (uid) keys.push(`uid:${uid}`);
+  const personId = member.person_id?.trim();
+  if (personId) keys.push(`pid:${personId}`);
+  const email = member.email?.trim().toLowerCase();
+  if (email && email.includes("@")) keys.push(`email:${email}`);
+  return keys;
+}
+
 /**
  * Dual-society players can be displayed under a representative member id that is
- * not the paid registration row. Treat every membership of an eligible person as eligible.
+ * not the paid registration row. Expand only across memberships that share
+ * user_id, person_id, or email. Display-name matches are not identity.
  */
 export function expandEligibleMemberIdsAcrossJointPersons(
   eligibleIds: Iterable<string>,
@@ -73,13 +84,46 @@ export function expandEligibleMemberIdsAcrossJointPersons(
 ): Set<string> {
   const eligible = new Set([...eligibleIds].map(String));
   const expanded = new Set(eligible);
-  const societyIdToName = new Map<string, string>();
+  const parent = new Map<string, string>();
+
+  const find = (id: string): string => {
+    const current = parent.get(id) ?? id;
+    if (current !== id) {
+      const root = find(current);
+      parent.set(id, root);
+      return root;
+    }
+    parent.set(id, id);
+    return id;
+  };
+  const union = (a: string, b: string) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent.set(rootB, rootA);
+  };
+
+  const firstIdByKey = new Map<string, string>();
   for (const member of members) {
-    if (member?.society_id) societyIdToName.set(String(member.society_id), String(member.society_id));
+    const id = normalizeMemberDocId(member);
+    if (!id) continue;
+    find(id);
+    for (const key of jointEligibilityIdentityKeys(member)) {
+      const existing = firstIdByKey.get(key);
+      if (existing) union(existing, id);
+      else firstIdByKey.set(key, id);
+    }
   }
-  for (const person of dedupeJointMembers([...members], societyIdToName)) {
-    if (person.mergedMemberIds.some((id) => eligible.has(id))) {
-      for (const id of person.mergedMemberIds) expanded.add(id);
+
+  const idsByRoot = new Map<string, string[]>();
+  for (const id of parent.keys()) {
+    const root = find(id);
+    const list = idsByRoot.get(root) ?? [];
+    list.push(id);
+    idsByRoot.set(root, list);
+  }
+  for (const ids of idsByRoot.values()) {
+    if (ids.some((id) => eligible.has(id))) {
+      for (const id of ids) expanded.add(id);
     }
   }
   return expanded;
