@@ -129,6 +129,43 @@ describe("joint tee sheet eligibility sanitize", () => {
     ];
     const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], members);
     expect(eligibleMemberIds.has("zgs-unpaid-namesake")).toBe(false);
+    expect(dedupeJointMembers(members, new Map([["m4", "M4"], ["zgs", "ZGS"]]))).toHaveLength(2);
+  });
+
+  it("does not hide a paid placeholder behind an unpaid linked namesake", () => {
+    const members = [
+      {
+        id: "m4-linked-unpaid",
+        society_id: "m4",
+        user_id: "user-alex-linked",
+        email: "alex.linked@example.com",
+        name: "Alex Smith",
+      },
+      {
+        id: "zgs-placeholder-paid",
+        society_id: "zgs",
+        email: "alex.other@example.com",
+        name: "Alex Smith",
+      },
+    ];
+    const deduped = dedupeJointMembers(members, new Map([["m4", "M4"], ["zgs", "ZGS"]]));
+    expect(deduped).toHaveLength(2);
+    const eligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(["zgs-placeholder-paid"], members);
+    expect(eligibleMemberIds.has("zgs-placeholder-paid")).toBe(true);
+    expect(eligibleMemberIds.has("m4-linked-unpaid")).toBe(false);
+  });
+
+  it("does not name-merge when two unlinked placeholders share a linked member's name", () => {
+    const members = [
+      { id: "m4-linked", society_id: "m4", user_id: "user-pat", name: "Pat Dual" },
+      { id: "zgs-placeholder-a", society_id: "zgs", email: "a@example.com", name: "Pat Dual" },
+      { id: "xxx-placeholder-b", society_id: "xxx", email: "b@example.com", name: "Pat Dual" },
+    ];
+    const forward = expandEligibleMemberIdsAcrossJointPersons(["m4-linked"], members);
+    const reverse = expandEligibleMemberIdsAcrossJointPersons(["m4-linked"], [...members].reverse());
+    expect(forward.has("zgs-placeholder-a")).toBe(false);
+    expect(forward.has("xxx-placeholder-b")).toBe(false);
+    expect([...reverse].sort()).toEqual([...forward].sort());
   });
 
   it("does not merge two linked same-name players with different accounts", () => {

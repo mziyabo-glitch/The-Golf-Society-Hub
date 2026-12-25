@@ -3,8 +3,8 @@
  * (e.g. same user in two participating societies).
  *
  * Clustering unions rows when they share: same `user_id`, same `person_id`, same email (non-empty),
- * or **cross-society** same display name with **exactly one** row linked to an app account (covers
- * “claimed M4, ZGS placeholder still unlinked” when names match).
+ * or **cross-society** same display name only when exactly one linked cluster and one unlinked
+ * cluster share that name and their emails do not conflict.
  */
 
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
@@ -51,19 +51,29 @@ function shouldMergeJointMemberPair(a: MemberDoc, b: MemberDoc): boolean {
   const emB = normalizeEmailForJointMerge(b);
   if (emA && emB && emA === emB) return true;
 
-  const socA = a.society_id?.trim();
-  const socB = b.society_id?.trim();
-  if (socA && socB && socA !== socB) {
-    const nameA = normalizeNameForJointMerge(a);
-    const nameB = normalizeNameForJointMerge(b);
-    if (nameA.length >= 3 && nameA === nameB) {
-      const linkedA = Boolean(uidA);
-      const linkedB = Boolean(uidB);
-      if (linkedA !== linkedB) return true;
-    }
-  }
-
   return false;
+}
+
+function clusterEmailsConflict(a: MemberDoc[], b: MemberDoc[]): boolean {
+  const emailsA = new Set(a.map(normalizeEmailForJointMerge).filter(Boolean));
+  const emailsB = new Set(b.map(normalizeEmailForJointMerge).filter(Boolean));
+  if (emailsA.size === 0 || emailsB.size === 0) return false;
+  return [...emailsA].some((email) => !emailsB.has(email)) || [...emailsB].some((email) => !emailsA.has(email));
+}
+
+function clusterHasLinkedAccount(cluster: MemberDoc[]): boolean {
+  return cluster.some((member) => Boolean(member.user_id?.trim()));
+}
+
+function clusterName(cluster: MemberDoc[]): string {
+  const names = new Set(cluster.map(normalizeNameForJointMerge).filter((name) => name.length >= 3));
+  return names.size === 1 ? [...names][0]! : "";
+}
+
+function clustersAreCrossSociety(a: MemberDoc[], b: MemberDoc[]): boolean {
+  const societiesA = new Set(a.map((member) => member.society_id?.trim()).filter(Boolean));
+  const societiesB = new Set(b.map((member) => member.society_id?.trim()).filter(Boolean));
+  return [...societiesA].some((society) => !societiesB.has(society)) || [...societiesB].some((society) => !societiesA.has(society));
 }
 
 /** Union–Find clusters: one component per real person across participating societies. */
@@ -86,6 +96,33 @@ function clusterMembersByJointIdentity(members: MemberDoc[]): MemberDoc[][] {
     for (let j = i + 1; j < n; j++) {
       if (shouldMergeJointMemberPair(members[i], members[j])) union(i, j);
     }
+  }
+
+  const identityBuckets = new Map<number, number[]>();
+  for (let i = 0; i < n; i++) {
+    const root = find(i);
+    const list = identityBuckets.get(root) ?? [];
+    list.push(i);
+    identityBuckets.set(root, list);
+  }
+  const identityClusters = [...identityBuckets.values()];
+  const byName = new Map<string, number[][]>();
+  for (const cluster of identityClusters) {
+    const name = clusterName(cluster.map((index) => members[index]!));
+    if (!name) continue;
+    const list = byName.get(name) ?? [];
+    list.push(cluster);
+    byName.set(name, list);
+  }
+  for (const clusters of byName.values()) {
+    const linked = clusters.filter((cluster) => clusterHasLinkedAccount(cluster.map((index) => members[index]!)));
+    const unlinked = clusters.filter((cluster) => !clusterHasLinkedAccount(cluster.map((index) => members[index]!)));
+    if (linked.length !== 1 || unlinked.length !== 1) continue;
+    const linkedMembers = linked[0]!.map((index) => members[index]!);
+    const unlinkedMembers = unlinked[0]!.map((index) => members[index]!);
+    if (!clustersAreCrossSociety(linkedMembers, unlinkedMembers)) continue;
+    if (clusterEmailsConflict(linkedMembers, unlinkedMembers)) continue;
+    union(linked[0]![0]!, unlinked[0]![0]!);
   }
 
   const buckets = new Map<number, MemberDoc[]>();
