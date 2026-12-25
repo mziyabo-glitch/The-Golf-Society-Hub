@@ -127,16 +127,10 @@ CREATE POLICY members_update_own_or_captain
   TO authenticated
   USING (
     user_id = auth.uid()
-    OR society_id IN (
-      SELECT id FROM public.societies WHERE created_by = auth.uid()
-    )
     OR public.is_captain_or_treasurer(society_id)
   )
   WITH CHECK (
     user_id = auth.uid()
-    OR society_id IN (
-      SELECT id FROM public.societies WHERE created_by = auth.uid()
-    )
     OR public.is_captain_or_treasurer(society_id)
   );
 
@@ -162,11 +156,7 @@ BEGIN
   END IF;
 
   IF v_uid IS NOT NULL THEN
-    v_is_captain := public.has_role_in_society(OLD.society_id, ARRAY['captain'])
-      OR EXISTS (
-        SELECT 1 FROM public.societies s
-        WHERE s.id = OLD.society_id AND s.created_by = v_uid
-      );
+    v_is_captain := public.has_role_in_society(OLD.society_id, ARRAY['captain']);
     v_is_treasurer := public.has_role_in_society(OLD.society_id, ARRAY['treasurer']);
     v_is_handicapper := public.has_role_in_society(OLD.society_id, ARRAY['handicapper']);
   END IF;
