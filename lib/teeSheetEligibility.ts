@@ -18,9 +18,36 @@ import {
 import { getEventGuests } from "@/lib/db_supabase/eventGuestRepo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
 import { resolveJointEventRegistrations } from "@/lib/jointEventAttendeeVisibility";
+import { canonicalJointPersonKey } from "@/lib/jointPersonDedupe";
 
 export function eligibleMemberIdSetFromRegistrations(regs: EventRegistration[]): Set<string> {
   return new Set(regs.filter(isTeeSheetEligible).map((r) => String(r.member_id)));
+}
+
+/**
+ * Dual-society players can be displayed under a representative member id that is
+ * not the paid registration row. Treat every membership of an eligible person as eligible.
+ */
+export function expandEligibleMemberIdsAcrossJointPersons(
+  eligibleIds: Iterable<string>,
+  members: readonly Pick<MemberDoc, "id" | "user_id" | "email" | "name" | "display_name" | "displayName">[],
+): Set<string> {
+  const eligible = new Set([...eligibleIds].map(String));
+  const idsByPerson = new Map<string, string[]>();
+  for (const member of members) {
+    if (!member?.id) continue;
+    const key = canonicalJointPersonKey(member as MemberDoc);
+    const list = idsByPerson.get(key) ?? [];
+    list.push(String(member.id));
+    idsByPerson.set(key, list);
+  }
+  const expanded = new Set(eligible);
+  for (const ids of idsByPerson.values()) {
+    if (ids.some((id) => eligible.has(id))) {
+      for (const id of ids) expanded.add(id);
+    }
+  }
+  return expanded;
 }
 
 /** Tee sheet guest ids use `guest-{event_guests.id}` (see tee_group_players.player_id). */

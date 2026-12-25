@@ -60,6 +60,7 @@ import {
   type TeeSheetPlayerPolicyRow,
 } from "@/lib/db_supabase/teeGroupsRepo";
 import {
+  expandEligibleMemberIdsAcrossJointPersons,
   guestPlayerId,
   parseGuestPlayerId,
   sanitizePlayerGroupsForTeeSheetSave,
@@ -730,10 +731,14 @@ export default function TeeSheetScreen() {
     [groups],
   );
 
-  const eligibleMemberIdSet = useMemo(
-    () => new Set(eligibleMemberIds.map(String)),
-    [eligibleMemberIds],
-  );
+  const eligibleMemberIdSet = useMemo(() => {
+    const base = new Set(eligibleMemberIds.map(String));
+    if (!isJointEventTeeSheet) return base;
+    return expandEligibleMemberIdsAcrossJointPersons(
+      base,
+      eventMemberPool.length > 0 ? eventMemberPool : members,
+    );
+  }, [eligibleMemberIds, isJointEventTeeSheet, eventMemberPool, members]);
 
   const eligiblePaidGuestIdSet = useMemo(
     () => new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
@@ -1796,7 +1801,10 @@ export default function TeeSheetScreen() {
 
       if (isJointSave) {
         const sanitizedJointGroups = sanitizePlayerGroupsForTeeSheetSave(nonEmptyGroups, {
-          eligibleMemberIds: new Set(eligibleMemberIds.map(String)),
+          eligibleMemberIds: expandEligibleMemberIdsAcrossJointPersons(
+            eligibleMemberIds,
+            eventMemberPool.length > 0 ? eventMemberPool : members,
+          ),
           eligibleGuestPlayerIds: new Set(eligiblePaidGuests.map((g) => guestPlayerId(g.id))),
         });
         if (sanitizedJointGroups.flatMap((g) => g.players).length !== nonEmptyGroups.flatMap((g) => g.players).length) {
@@ -2361,7 +2369,7 @@ export default function TeeSheetScreen() {
   const addPlayerToField = (m: MemberDoc) => {
     const id = String(m.id);
     if (!id || selectedPlayerIds.includes(id)) return;
-    if (!new Set(eligibleMemberIds.map(String)).has(id)) {
+    if (!eligibleMemberIdSet.has(id)) {
       setNotice({
         type: "error",
         message: "Player is not tee-sheet eligible",

@@ -28,7 +28,7 @@ import {
   scopeEventRegistrations,
 } from "@/lib/db_supabase/eventRegistrationRepo";
 import { getEventGuests } from "@/lib/db_supabase/eventGuestRepo";
-import { getMembersBySocietyId, getMembersByIds, type MemberDoc } from "@/lib/db_supabase/memberRepo";
+import { getMembersBySocietyId, getMembersByIds, getJointEventMemberVisibility, type MemberDoc } from "@/lib/db_supabase/memberRepo";
 import { resolveAttendeeDisplayName } from "@/lib/eventAttendeeName";
 import { societyLabelFromMember } from "@/lib/jointEventSocietyLabel";
 import { dedupeJointGroupedPlayers, representativeMemberIdForJoint } from "@/lib/jointPersonDedupe";
@@ -37,6 +37,7 @@ import {
   eligibleMemberIdSetFromRegistrations,
   filterTeeGroupPlayersForEligibility,
   jointScopedRegsAndEligibleSet,
+  expandEligibleMemberIdsAcrossJointPersons,
   guestPlayerId,
   isTeeSheetEligibleGuest,
   parseGuestPlayerId,
@@ -507,17 +508,22 @@ export async function loadCanonicalTeeSheet(
     }
 
     let groups = jointGroupsToCanonical(teeSheet);
-    const [jointTeeGroups, jointGuestAssignments, jointGuests, jointRegs] = await Promise.all([
+    const [jointTeeGroups, jointGuestAssignments, jointGuests, jointRegs, jointMembers] = await Promise.all([
       getTeeGroups(eventId),
       getTeeGroupPlayers(eventId).then((rows) =>
         rows.filter((r) => parseGuestPlayerId(String(r.player_id)) != null),
       ),
       getEventGuests(eventId),
       getJointEventRegistrations(eventId),
+      getJointEventMemberVisibility(eventId).catch(() => [] as MemberDoc[]),
     ]);
     const participantSocietyIds =
       jd?.participating_societies?.map((s) => s.society_id).filter(Boolean) ?? [];
     const jointEligible = jointScopedRegsAndEligibleSet(jointRegs, participantSocietyIds);
+    const jointEligibleMemberIds = expandEligibleMemberIdsAcrossJointPersons(
+      jointEligible.eligibleIds,
+      jointMembers,
+    );
     if (!preserveDraftPlayers) {
       groups = groups
         .map((g) => ({
@@ -525,7 +531,7 @@ export async function loadCanonicalTeeSheet(
           players: g.players.filter((p) => {
             const id = String(p.id);
             if (id.startsWith("guest-")) return teeSheetEligibleGuestPlayerIds(jointGuests).has(id);
-            return jointEligible.eligibleIds.has(id);
+            return jointEligibleMemberIds.has(id);
           }),
         }))
         .filter((g) => g.players.length > 0);
@@ -539,7 +545,7 @@ export async function loadCanonicalTeeSheet(
         preserveDraftPlayers
           ? { eligibleMemberIds: new Set(), preserveAllSavedRows: true }
           : {
-              eligibleMemberIds: jointEligible.eligibleIds,
+              eligibleMemberIds: jointEligibleMemberIds,
               eligibleGuestPlayerIds: teeSheetEligibleGuestPlayerIds(jointGuests),
             },
       );

@@ -25,7 +25,10 @@ vi.mock("@/lib/jointEventAttendeeVisibility", () => ({
   resolveJointEventRegistrations: vi.fn(),
 }));
 
-import { sanitizePlayerGroupsForTeeSheetSave } from "@/lib/teeSheetEligibility";
+import {
+  expandEligibleMemberIdsAcrossJointPersons,
+  sanitizePlayerGroupsForTeeSheetSave,
+} from "@/lib/teeSheetEligibility";
 
 describe("joint tee sheet eligibility sanitize", () => {
   it("drops unpaid members and unpaid guests", () => {
@@ -41,5 +44,13 @@ describe("joint tee sheet eligibility sanitize", () => {
       },
     );
     expect(groups[0]?.players.map((p) => p.id)).toEqual(["paid-1", "guest-g1"]);
+  });
+
+  it("treats a dual member representative as eligible when the other membership is paid", () => {
+    const expanded = expandEligibleMemberIdsAcrossJointPersons(["m4-paid"], [
+      { id: "m4-paid", user_id: "u1", name: "Pat" },
+      { id: "zgs-unpaid", user_id: "u1", name: "Pat" },
+    ]);
+    expect(expanded.has("zgs-unpaid")).toBe(true);
   });
 });
