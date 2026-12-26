@@ -10,9 +10,8 @@ import { AppInput } from "@/components/ui/AppInput";
 import { Card } from "@/components/ui/Card";
 import { PrimaryButton } from "@/components/ui/Button";
 import { InlineNotice } from "@/components/ui/InlineNotice";
-import { SegmentedTabs } from "@/components/ui/SegmentedTabs";
 import { getColors, spacing } from "@/lib/ui/theme";
-import { interaction, webFocusRingStyle, webPointerStyle } from "@/lib/ui/interaction";
+import { interaction, webPointerStyle } from "@/lib/ui/interaction";
 import {
   OOM_BEST_N_DEFAULT,
   OOM_BEST_N_PRESETS,
@@ -89,18 +88,54 @@ export function OomCountingModeCard({ rule, canManage, saving = false, error, on
 
       {canManage ? (
         <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
-          <SegmentedTabs<OomCountingMode>
-            style={{ marginBottom: 0 }}
-            items={[
-              { id: OOM_COUNTING_MODE_ALL, label: "All games" },
-              { id: OOM_COUNTING_MODE_BEST_N, label: "Best N" },
-            ]}
-            selectedId={mode}
-            onSelect={(next) => {
-              setMode(next);
-              setLocalError(null);
+          <View
+            style={{
+              flexDirection: "row",
+              backgroundColor: colors.backgroundTertiary,
+              borderRadius: 14,
+              padding: 4,
+              gap: 4,
             }}
-          />
+          >
+            {(
+              [
+                { id: OOM_COUNTING_MODE_ALL, label: "All games" },
+                { id: OOM_COUNTING_MODE_BEST_N, label: "Best N" },
+              ] as const
+            ).map((item) => {
+              const selected = mode === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={item.label}
+                  onPress={() => {
+                    setMode(item.id);
+                    setLocalError(null);
+                  }}
+                  style={({ pressed }) => [
+                    {
+                      flex: 1,
+                      minHeight: 40,
+                      borderRadius: 12,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: selected ? colors.surface : "transparent",
+                      borderWidth: selected ? 1 : 0,
+                      borderColor: selected ? colors.primary : "transparent",
+                      opacity: pressed ? interaction.pressOpacity : 1,
+                    },
+                    webPointerStyle(),
+                  ]}
+                >
+                  <AppText variant="bodySmall" color={selected ? "primary" : "secondary"} style={{ fontWeight: "600" }}>
+                    {item.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
 
           {mode === OOM_COUNTING_MODE_BEST_N ? (
             <View style={{ gap: spacing.sm }}>
@@ -127,7 +162,6 @@ export function OomCountingModeCard({ rule, canManage, saving = false, error, on
                           opacity: pressed ? interaction.pressOpacity : 1,
                         },
                         webPointerStyle(),
-                        webFocusRingStyle(colors.primary),
                       ]}
                     >
                       <AppText variant="bodySmall" color={selected ? "primary" : "secondary"} style={{ fontWeight: "600" }}>

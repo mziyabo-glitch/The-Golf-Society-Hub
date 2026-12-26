@@ -686,26 +686,8 @@ export async function getSociety(societyId: string): Promise<SocietyDoc | null> 
 export async function getSocietyOomCountingRule(societyId: string): Promise<OomCountingRule> {
   if (!societyId) return parseSocietyOomCountingRule(null);
 
-  const { data, error } = await supabase
-    .from("societies")
-    .select("oom_counting_mode, oom_best_n")
-    .eq("id", societyId)
-    .maybeSingle();
-
-  if (error) {
-    // Columns may be missing until the counting-mode migration is applied.
-    if (
-      error.code === "42703" ||
-      error.code === "PGRST204" ||
-      error.message?.includes("oom_counting_mode") ||
-      error.message?.includes("oom_best_n")
-    ) {
-      return parseSocietyOomCountingRule(null);
-    }
-    console.error("[societyRepo] getSocietyOomCountingRule failed:", error);
-    throw new Error(error.message || "Failed to load Order of Merit counting rule");
-  }
-
+  // select * so an unmigrated database still loads; missing columns default to all games.
+  const data = await getSocietyDoc(societyId);
   return parseSocietyOomCountingRule(data);
 }
 
