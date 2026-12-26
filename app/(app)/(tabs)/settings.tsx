@@ -79,25 +79,35 @@ export default function SettingsScreen() {
   const [countingRule, setCountingRule] = useState<OomCountingRule>(() => parseSocietyOomCountingRule(society));
   const [countingRuleReady, setCountingRuleReady] = useState(false);
   const countingRuleLoadSeq = useRef(0);
+  const activeSocietyIdRef = useRef(society?.id ?? null);
+  activeSocietyIdRef.current = society?.id ?? null;
 
   const loadCountingRule = useCallback(async () => {
     const seq = ++countingRuleLoadSeq.current;
-    if (!society?.id) {
+    const societyId = society?.id ?? null;
+    setCountingRuleReady(false);
+    if (!societyId) {
       setCountingRule(DEFAULT_OOM_COUNTING_RULE);
-      setCountingRuleReady(true);
       return;
     }
     try {
-      const rule = await getSocietyOomCountingRule(society.id);
-      if (seq !== countingRuleLoadSeq.current) return;
+      const rule = await getSocietyOomCountingRule(societyId);
+      if (seq !== countingRuleLoadSeq.current || activeSocietyIdRef.current !== societyId) return;
       setCountingRule(rule);
       setCountingRuleReady(true);
     } catch {
-      if (seq !== countingRuleLoadSeq.current) return;
+      if (seq !== countingRuleLoadSeq.current || activeSocietyIdRef.current !== societyId) return;
       // Keep the last known rule if the society row cannot be re-read.
       setCountingRuleReady(true);
     }
   }, [society?.id]);
+
+  useEffect(() => {
+    setCountingRule(parseSocietyOomCountingRule(society));
+    setCountingRuleReady(false);
+    setCountingError(null);
+    void loadCountingRule();
+  }, [society?.id, loadCountingRule, society]);
 
   useFocusEffect(
     useCallback(() => {
@@ -609,16 +619,19 @@ export default function SettingsScreen() {
           saving={countingSaving}
           error={countingError}
           onSave={async (next: OomCountingRule) => {
-            if (!society?.id || !canManageCounting || !countingRuleReady) return;
+            const societyId = society?.id;
+            if (!societyId || !canManageCounting || !countingRuleReady) return;
             setCountingSaving(true);
             setCountingError(null);
             try {
-              const saved = await setSocietyOomCountingRule(society.id, { mode: next.mode, bestN: next.bestN });
+              const saved = await setSocietyOomCountingRule(societyId, { mode: next.mode, bestN: next.bestN });
+              if (activeSocietyIdRef.current !== societyId) return;
               countingRuleLoadSeq.current += 1;
               setCountingRule(saved);
               setCountingRuleReady(true);
               setCountingSavedToast(formatOomCountingRuleLabel(saved));
             } catch (e: unknown) {
+              if (activeSocietyIdRef.current !== societyId) return;
               setCountingError(e instanceof Error ? e.message : "Could not save counting rule");
             } finally {
               setCountingSaving(false);
