@@ -20,6 +20,7 @@ import {
   type OrderOfMeritEntry,
   type EventResultDoc,
 } from "@/lib/db_supabase/resultsRepo";
+import { findOomEntryForMember } from "@/lib/scoring/oomMemberLookup";
 import {
   getActiveBirdiesLeague,
   getBirdiesLeagueStandings,
@@ -782,7 +783,7 @@ export function useHomeDashboard() {
     if (!memberId) return null;
 
     // Find current user in OOM standings
-    const myOomEntry = oomStandings.find((s) => s.memberId === memberId);
+    const myOomEntry = findOomEntryForMember(oomStandings, memberId);
     const membersWithPoints = oomStandings.filter((s) => s.totalPoints > 0);
 
     return {

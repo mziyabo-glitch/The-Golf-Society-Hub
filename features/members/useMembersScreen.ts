@@ -14,6 +14,7 @@ import {
   type MemberDoc,
 } from "@/lib/db_supabase/memberRepo";
 import { getOrderOfMeritTotals, type OrderOfMeritEntry } from "@/lib/db_supabase/resultsRepo";
+import { indexOomEntriesByMemberId } from "@/lib/scoring/oomMemberLookup";
 import { getPermissionsForMember } from "@/lib/rbac";
 import { getColors, spacing } from "@/lib/ui/theme";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
@@ -124,10 +125,7 @@ export function useMembersScreen() {
         }
       }
 
-      const oomMap = new Map<string, OrderOfMeritEntry>();
-      for (const entry of oomData) {
-        oomMap.set(entry.memberId, entry);
-      }
+      const oomMap = indexOomEntriesByMemberId(oomData);
       setOomStandings(oomMap);
       if (membersCacheKey) {
         await setCache(membersCacheKey, {
@@ -177,8 +175,7 @@ export function useMembersScreen() {
       });
       if (cached) {
         setMembers(cached.value.members ?? []);
-        const map = new Map<string, OrderOfMeritEntry>();
-        for (const entry of cached.value.oom ?? []) map.set(entry.memberId, entry);
+        const map = indexOomEntriesByMemberId(cached.value.oom ?? []);
         setOomStandings(map);
         setLoading(false);
       }

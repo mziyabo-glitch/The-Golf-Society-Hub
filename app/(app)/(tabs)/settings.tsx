@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { StyleSheet, View, Pressable, Platform, Share, Modal, ScrollView } from "react-native";
 import * as Clipboard from "expo-clipboard";
@@ -25,6 +25,7 @@ import { getSocietyOomCountingRule, setSocietyOomCountingRule } from "@/lib/db_s
 import {
   DEFAULT_OOM_COUNTING_RULE,
   formatOomCountingRuleLabel,
+  parseSocietyOomCountingRule,
   type OomCountingRule,
 } from "@/lib/scoring/oomCountingMode";
 import { getSocietyInviteUrl, getSocietyInviteMessage, getCalendarSubscribeUrl } from "@/lib/appConfig";
@@ -75,18 +76,26 @@ export default function SettingsScreen() {
   const [countingSaving, setCountingSaving] = useState(false);
   const [countingError, setCountingError] = useState<string | null>(null);
   const [countingSavedToast, setCountingSavedToast] = useState<string | null>(null);
-  const [countingRule, setCountingRule] = useState<OomCountingRule>(DEFAULT_OOM_COUNTING_RULE);
+  const [countingRule, setCountingRule] = useState<OomCountingRule>(() => parseSocietyOomCountingRule(society));
+  const [countingRuleReady, setCountingRuleReady] = useState(false);
+  const countingRuleLoadSeq = useRef(0);
 
   const loadCountingRule = useCallback(async () => {
+    const seq = ++countingRuleLoadSeq.current;
     if (!society?.id) {
       setCountingRule(DEFAULT_OOM_COUNTING_RULE);
+      setCountingRuleReady(true);
       return;
     }
     try {
       const rule = await getSocietyOomCountingRule(society.id);
+      if (seq !== countingRuleLoadSeq.current) return;
       setCountingRule(rule);
+      setCountingRuleReady(true);
     } catch {
+      if (seq !== countingRuleLoadSeq.current) return;
       // Keep the last known rule if the society row cannot be re-read.
+      setCountingRuleReady(true);
     }
   }, [society?.id]);
 
@@ -596,16 +605,18 @@ export default function SettingsScreen() {
       {society?.id ? (
         <OomCountingModeCard
           rule={countingRule}
-          canManage={canManageCounting}
+          canManage={canManageCounting && countingRuleReady}
           saving={countingSaving}
           error={countingError}
           onSave={async (next: OomCountingRule) => {
-            if (!society?.id || !canManageCounting) return;
+            if (!society?.id || !canManageCounting || !countingRuleReady) return;
             setCountingSaving(true);
             setCountingError(null);
             try {
               const saved = await setSocietyOomCountingRule(society.id, { mode: next.mode, bestN: next.bestN });
+              countingRuleLoadSeq.current += 1;
               setCountingRule(saved);
+              setCountingRuleReady(true);
               setCountingSavedToast(formatOomCountingRuleLabel(saved));
             } catch (e: unknown) {
               setCountingError(e instanceof Error ? e.message : "Could not save counting rule");
