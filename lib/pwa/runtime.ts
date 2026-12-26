@@ -1,5 +1,9 @@
 export function isWebRuntime(): boolean {
-  return typeof window !== "undefined" && typeof navigator !== "undefined";
+  // React Native also defines window/navigator, so those checks alone are not enough.
+  if (typeof navigator !== "undefined" && navigator.product === "ReactNative") {
+    return false;
+  }
+  return typeof document !== "undefined" && typeof window !== "undefined";
 }
 
 export function isStandalonePwa(): boolean {
@@ -21,4 +25,14 @@ export function getPwaPlatform(): "android" | "ios" | "desktop" | "unknown" {
   if (isAndroid) return "android";
   if (/Macintosh|Windows|Linux|CrOS/i.test(ua)) return "desktop";
   return "unknown";
+}
+
+export function shouldShowPwaInstallNotice(options: {
+  dismissed: boolean;
+  webRuntime?: boolean;
+  standalonePwa?: boolean;
+}): boolean {
+  const webRuntime = options.webRuntime ?? isWebRuntime();
+  const standalonePwa = options.standalonePwa ?? isStandalonePwa();
+  return webRuntime && !options.dismissed && !standalonePwa;
 }
