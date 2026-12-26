@@ -465,10 +465,13 @@ export async function getOrderOfMeritFullFieldExport(
   const grossRoundEventIds = await fetchEventIdsWithAnyPlayerRound(supabase, eventIdSet);
   const oomEligibleEventIds = buildOomEligibleEventIdSet(eventsData ?? [], grossRoundEventIds);
   const knownRows = filterRowsWithKnownMembers(rows, membersMap);
-  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(knownRows, membersMap, societyId);
+  const oomKnownRows = knownRows.filter(
+    (row: any) => oomEventIds.has(row.event_id) && oomEligibleEventIds.has(row.event_id),
+  );
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(oomKnownRows, membersMap, societyId);
   const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
-  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string> };
+  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string>; aliasMemberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
 
   oomRows.forEach((row: any) => {
@@ -483,12 +486,12 @@ export async function getOrderOfMeritFullFieldExport(
     const points = Number(row.points) || 0;
 
     if (!byPersonKey[personKey]) {
-      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set() };
+      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set(), aliasMemberIds: new Set() };
     }
     byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
     for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
-      byPersonKey[personKey].memberIds.add(aliasId);
+      byPersonKey[personKey].aliasMemberIds.add(aliasId);
     }
   });
 
@@ -941,7 +944,6 @@ export async function getOrderOfMeritTotals(
   );
 
   const knownRows = filterRowsWithKnownMembers(resultsData, membersMap);
-  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(knownRows, membersMap, societyId);
   const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
   // Filter to OOM events only (check both is_oom flag and classification for backward compatibility)
@@ -955,6 +957,11 @@ export async function getOrderOfMeritTotals(
       .map((e) => e.id)
   );
 
+  const oomKnownRows = knownRows.filter(
+    (row) => oomEventIds.has(row.event_id) && oomEligibleEventIds.has(row.event_id),
+  );
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(oomKnownRows, membersMap, societyId);
+
   console.log("[resultsRepo] getOrderOfMeritTotals filter:", {
     totalEvents: (eventsData ?? []).length,
     oomEvents: oomEventIds.size,
@@ -962,7 +969,7 @@ export async function getOrderOfMeritTotals(
   });
 
   // Aggregate by real person key (OOM events only) — avoids duplicate society member rows
-  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string> };
+  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string>; aliasMemberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
 
   oomRows.forEach((row) => {
@@ -977,12 +984,12 @@ export async function getOrderOfMeritTotals(
     const points = Number(row.points) || 0;
 
     if (!byPersonKey[personKey]) {
-      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set() };
+      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set(), aliasMemberIds: new Set() };
     }
     byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
     for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
-      byPersonKey[personKey].memberIds.add(aliasId);
+      byPersonKey[personKey].aliasMemberIds.add(aliasId);
     }
   });
 
@@ -1009,7 +1016,7 @@ export async function getOrderOfMeritTotals(
       eventsPlayed: counted.eventsPlayed,
       eventsCounted: counted.eventsCounted,
       countedEventIds: counted.countedEventIds,
-      aliasMemberIds: [...agg.memberIds],
+      aliasMemberIds: [...new Set([...agg.memberIds, ...agg.aliasMemberIds])],
       rank: 0,
     };
   });

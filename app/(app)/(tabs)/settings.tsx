@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { useFocusEffect } from "@react-navigation/native";
 import { StyleSheet, View, Pressable, Platform, Share, Modal, ScrollView } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { useRouter } from "expo-router";
@@ -20,10 +21,10 @@ import { clearActiveSociety } from "@/lib/db_supabase/profileRepo";
 import { regenerateJoinCode, uploadSocietyLogo, removeSocietyLogo, resetSocietyData } from "@/lib/db_supabase/societyRepo";
 import { isCaptain, getPermissionsForMember } from "@/lib/rbac";
 import { OomCountingModeCard } from "@/components/oom/OomCountingModeCard";
-import { setSocietyOomCountingRule } from "@/lib/db_supabase/societyRepo";
+import { getSocietyOomCountingRule, setSocietyOomCountingRule } from "@/lib/db_supabase/societyRepo";
 import {
+  DEFAULT_OOM_COUNTING_RULE,
   formatOomCountingRuleLabel,
-  parseSocietyOomCountingRule,
   type OomCountingRule,
 } from "@/lib/scoring/oomCountingMode";
 import { getSocietyInviteUrl, getSocietyInviteMessage, getCalendarSubscribeUrl } from "@/lib/appConfig";
@@ -74,11 +75,26 @@ export default function SettingsScreen() {
   const [countingSaving, setCountingSaving] = useState(false);
   const [countingError, setCountingError] = useState<string | null>(null);
   const [countingSavedToast, setCountingSavedToast] = useState<string | null>(null);
-  const [countingRule, setCountingRule] = useState(() => parseSocietyOomCountingRule(society));
+  const [countingRule, setCountingRule] = useState<OomCountingRule>(DEFAULT_OOM_COUNTING_RULE);
 
-  useEffect(() => {
-    setCountingRule(parseSocietyOomCountingRule(society));
-  }, [society]);
+  const loadCountingRule = useCallback(async () => {
+    if (!society?.id) {
+      setCountingRule(DEFAULT_OOM_COUNTING_RULE);
+      return;
+    }
+    try {
+      const rule = await getSocietyOomCountingRule(society.id);
+      setCountingRule(rule);
+    } catch {
+      // Keep the last known rule if the society row cannot be re-read.
+    }
+  }, [society?.id]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadCountingRule();
+    }, [loadCountingRule]),
+  );
 
   // Platform admin state
   const [isAdmin, setIsAdmin] = useState(false);
