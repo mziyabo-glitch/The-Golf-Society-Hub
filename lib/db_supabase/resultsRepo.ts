@@ -3,6 +3,9 @@ import { supabase } from "@/lib/supabase";
 import { fetchEventIdsWithAnyPlayerRound } from "@/lib/db_supabase/eventPlayerScoringRepo";
 import { canonicalJointPersonKey, dedupeJointMembers } from "@/lib/jointPersonDedupe";
 import { buildOomEligibleEventIdSet } from "@/lib/scoring/oomAggregateEligibility";
+import { applyOomCountingToScores, type OomEventScore } from "@/lib/scoring/oomBestNAggregate";
+import { parseSocietyOomCountingRule, type OomCountingRule } from "@/lib/scoring/oomCountingMode";
+import { getSocietyOomCountingRule } from "@/lib/db_supabase/societyRepo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
 
 /** One row per member_id; if duplicates exist (legacy / bad data), keep latest by updated_at. */
@@ -203,6 +206,25 @@ function filterRowsWithKnownMembers<T extends { member_id: string | null }>(
   );
 }
 
+/** Every society member id that belongs to the same joint person, including ids later collapsed by event dedupe. */
+function collectAliasMemberIdsByPersonKey(
+  rows: { member_id: string | null }[],
+  membersMap: Map<string, MemberDoc>,
+  societyId: string,
+): Map<string, Set<string>> {
+  const byPerson = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (row.member_id == null || String(row.member_id).length === 0) continue;
+    const memberId = String(row.member_id);
+    const member = membersMap.get(memberId);
+    const stub: MemberDoc = member ?? { id: memberId, society_id: societyId };
+    const personKey = canonicalJointPersonKey(stub);
+    if (!byPerson.has(personKey)) byPerson.set(personKey, new Set());
+    byPerson.get(personKey)!.add(memberId);
+  }
+  return byPerson;
+}
+
 /**
  * Dev-only: same (event, society) scope but multiple result rows map to one real person (joint dual ids).
  * Set EXPO_PUBLIC_OOM_DEBUG_EVENT_ID to always log full detail for that event id.
@@ -304,6 +326,9 @@ export type OrderOfMeritEntry = {
   memberName: string;
   totalPoints: number;
   eventsPlayed: number;
+  eventsCounted: number;
+  countedEventIds: string[];
+  aliasMemberIds: string[];
   rank: number;
 };
 
@@ -312,11 +337,21 @@ export type OomFullFieldStandingRow = {
   memberId: string;
   memberName: string;
   eventsPlayed: number;
+  eventsCounted: number;
   totalPoints: number;
   rank: number;
   /** True when total OOM points > 0 (meaningful season points). */
   hasOomPoints: boolean;
 };
+
+async function loadOomCountingRuleSafe(societyId: string): Promise<OomCountingRule> {
+  try {
+    return await getSocietyOomCountingRule(societyId);
+  } catch (err) {
+    console.warn("[resultsRepo] OOM counting rule unavailable, defaulting to all games:", err);
+    return parseSocietyOomCountingRule(null);
+  }
+}
 
 export type OomLeaderPodiumSlot = {
   rank: number;
@@ -341,9 +376,10 @@ export async function getOrderOfMeritFullFieldExport(
 
   const { getMembersBySocietyId } = await import("@/lib/db_supabase/memberRepo");
 
-  const [resultsRes, members] = await Promise.all([
-    supabase.from("event_results").select("event_id, member_id, points").eq("society_id", societyId),
+  const [resultsRes, members, countingRule] = await Promise.all([
+    supabase.from("event_results").select("event_id, member_id, points, updated_at").eq("society_id", societyId),
     getMembersBySocietyId(societyId),
+    loadOomCountingRuleSafe(societyId),
   ]);
 
   const { data: resultsData, error: resultsError } = resultsRes;
@@ -355,6 +391,7 @@ export async function getOrderOfMeritFullFieldExport(
           memberId: m.id,
           memberName: (m.displayName || m.name || "Unknown").trim(),
           eventsPlayed: 0,
+          eventsCounted: 0,
           totalPoints: 0,
           rank: i + 1,
           hasOomPoints: false,
@@ -427,12 +464,14 @@ export async function getOrderOfMeritFullFieldExport(
 
   const grossRoundEventIds = await fetchEventIdsWithAnyPlayerRound(supabase, eventIdSet);
   const oomEligibleEventIds = buildOomEligibleEventIdSet(eventsData ?? [], grossRoundEventIds);
-  const oomRows = dedupeOomRowsByPersonAndEvent(
-    filterRowsWithKnownMembers(rows, membersMap),
-    membersMap,
+  const knownRows = filterRowsWithKnownMembers(rows, membersMap);
+  const oomKnownRows = knownRows.filter(
+    (row: any) => oomEventIds.has(row.event_id) && oomEligibleEventIds.has(row.event_id),
   );
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(oomKnownRows, membersMap, societyId);
+  const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
-  type PersonAgg = { totalPoints: number; eventIds: Set<string>; memberIds: Set<string> };
+  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string>; aliasMemberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
 
   oomRows.forEach((row: any) => {
@@ -447,11 +486,13 @@ export async function getOrderOfMeritFullFieldExport(
     const points = Number(row.points) || 0;
 
     if (!byPersonKey[personKey]) {
-      byPersonKey[personKey] = { totalPoints: 0, eventIds: new Set(), memberIds: new Set() };
+      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set(), aliasMemberIds: new Set() };
     }
-    byPersonKey[personKey].totalPoints += points;
-    byPersonKey[personKey].eventIds.add(row.event_id);
+    byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
+    for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
+      byPersonKey[personKey].aliasMemberIds.add(aliasId);
+    }
   });
 
   const emptySocietyLabel = new Map<string, string>();
@@ -460,6 +501,7 @@ export async function getOrderOfMeritFullFieldExport(
     personKey: string;
     totalPoints: number;
     eventsPlayed: number;
+    eventsCounted: number;
     displayName: string;
     memberIds: string[];
   };
@@ -472,10 +514,16 @@ export async function getOrderOfMeritFullFieldExport(
       memberDocs.length > 0 ? dedupeJointMembers(memberDocs, emptySocietyLabel) : [];
     const rep = deduped[0]?.representative;
     const displayName = rep?.displayName || rep?.display_name || rep?.name || "Unknown";
+    const scores: OomEventScore[] = [...agg.scores.entries()].map(([eventId, points]) => ({
+      eventId,
+      points,
+    }));
+    const counted = applyOomCountingToScores(scores, countingRule);
     return {
       personKey,
-      totalPoints: agg.totalPoints,
-      eventsPlayed: agg.eventIds.size,
+      totalPoints: counted.totalPoints,
+      eventsPlayed: counted.eventsPlayed,
+      eventsCounted: counted.eventsCounted,
       displayName,
       memberIds: [...agg.memberIds],
     };
@@ -512,13 +560,14 @@ export async function getOrderOfMeritFullFieldExport(
   const allRanked = [...rankedPositive, ...rankedZeros];
   const keyToStanding = new Map<
     string,
-    { rank: number; totalPoints: number; eventsPlayed: number }
+    { rank: number; totalPoints: number; eventsPlayed: number; eventsCounted: number }
   >();
   for (const g of allRanked) {
     keyToStanding.set(g.personKey, {
       rank: g.rank,
       totalPoints: g.totalPoints,
       eventsPlayed: g.eventsPlayed,
+      eventsCounted: g.eventsCounted,
     });
   }
 
@@ -540,6 +589,7 @@ export async function getOrderOfMeritFullFieldExport(
         memberId: m.id,
         memberName: name,
         eventsPlayed: hit.eventsPlayed,
+        eventsCounted: hit.eventsCounted,
         totalPoints: hit.totalPoints,
         rank: hit.rank,
         hasOomPoints: hit.totalPoints > 0,
@@ -549,6 +599,7 @@ export async function getOrderOfMeritFullFieldExport(
         memberId: m.id,
         memberName: name,
         eventsPlayed: 0,
+        eventsCounted: 0,
         totalPoints: 0,
         rank: 0,
         hasOomPoints: false,
@@ -818,10 +869,12 @@ export async function getOrderOfMeritTotals(
     throw new Error("Missing societyId");
   }
 
+  const countingRule = await loadOomCountingRuleSafe(societyId);
+
   // First, get all event results for the society (separate query for reliability)
   const { data: resultsData, error: resultsError } = await supabase
     .from("event_results")
-    .select("event_id, member_id, points")
+    .select("event_id, member_id, points, updated_at")
     .eq("society_id", societyId);
 
   if (resultsError) {
@@ -890,10 +943,8 @@ export async function getOrderOfMeritTotals(
     ]),
   );
 
-  const oomRows = dedupeOomRowsByPersonAndEvent(
-    filterRowsWithKnownMembers(resultsData, membersMap),
-    membersMap,
-  );
+  const knownRows = filterRowsWithKnownMembers(resultsData, membersMap);
+  const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
   // Filter to OOM events only (check both is_oom flag and classification for backward compatibility)
   // Use case-insensitive comparison for classification
@@ -906,6 +957,11 @@ export async function getOrderOfMeritTotals(
       .map((e) => e.id)
   );
 
+  const oomKnownRows = knownRows.filter(
+    (row) => oomEventIds.has(row.event_id) && oomEligibleEventIds.has(row.event_id),
+  );
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(oomKnownRows, membersMap, societyId);
+
   console.log("[resultsRepo] getOrderOfMeritTotals filter:", {
     totalEvents: (eventsData ?? []).length,
     oomEvents: oomEventIds.size,
@@ -913,7 +969,7 @@ export async function getOrderOfMeritTotals(
   });
 
   // Aggregate by real person key (OOM events only) — avoids duplicate society member rows
-  type PersonAgg = { totalPoints: number; eventIds: Set<string>; memberIds: Set<string> };
+  type PersonAgg = { scores: Map<string, number>; memberIds: Set<string>; aliasMemberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
 
   oomRows.forEach((row) => {
@@ -928,11 +984,13 @@ export async function getOrderOfMeritTotals(
     const points = Number(row.points) || 0;
 
     if (!byPersonKey[personKey]) {
-      byPersonKey[personKey] = { totalPoints: 0, eventIds: new Set(), memberIds: new Set() };
+      byPersonKey[personKey] = { scores: new Map(), memberIds: new Set(), aliasMemberIds: new Set() };
     }
-    byPersonKey[personKey].totalPoints += points;
-    byPersonKey[personKey].eventIds.add(row.event_id);
+    byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
+    for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
+      byPersonKey[personKey].aliasMemberIds.add(aliasId);
+    }
   });
 
   const emptySocietyLabel = new Map<string, string>();
@@ -946,11 +1004,19 @@ export async function getOrderOfMeritTotals(
     const memberId = rep?.id ?? [...agg.memberIds][0] ?? "";
     const memberName =
       rep?.displayName || rep?.display_name || rep?.name || "Unknown";
+    const scores: OomEventScore[] = [...agg.scores.entries()].map(([eventId, points]) => ({
+      eventId,
+      points,
+    }));
+    const counted = applyOomCountingToScores(scores, countingRule);
     return {
       memberId,
       memberName,
-      totalPoints: agg.totalPoints,
-      eventsPlayed: agg.eventIds.size,
+      totalPoints: counted.totalPoints,
+      eventsPlayed: counted.eventsPlayed,
+      eventsCounted: counted.eventsCounted,
+      countedEventIds: counted.countedEventIds,
+      aliasMemberIds: [...new Set([...agg.memberIds, ...agg.aliasMemberIds])],
       rank: 0,
     };
   });

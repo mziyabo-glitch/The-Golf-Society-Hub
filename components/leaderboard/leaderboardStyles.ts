@@ -402,6 +402,9 @@ export function makeLeaderboardStyles(
     },
     accordionPoints: {
       width: 52,
+      alignItems: "flex-end",
+    },
+    accordionPointsValue: {
       fontSize: typography.body.fontSize,
       fontWeight: "700",
       color: colors.primary,

@@ -20,6 +20,7 @@ export type GroupedOomEvent = {
     points: number;
     dayValue: number | null;
     position: number | null;
+    dropped?: boolean;
   }[];
 };
 
@@ -70,7 +71,21 @@ const MatrixResultRow = memo(function MatrixResultRow({
         {result.memberName}
       </AppText>
       <AppText style={styles.accordionScore}>{result.dayValue ?? "–"}</AppText>
-      <AppText style={styles.accordionPoints}>{formatPoints(result.points)}</AppText>
+      <View style={styles.accordionPoints}>
+        <AppText
+          style={[
+            styles.accordionPointsValue,
+            result.dropped ? { opacity: 0.45, textDecorationLine: "line-through" } : null,
+          ]}
+        >
+          {formatPoints(result.points)}
+        </AppText>
+        {result.dropped ? (
+          <AppText variant="small" color="muted">
+            drop
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 });
@@ -169,9 +184,15 @@ export function LeaderboardMatrixSection({
   }
 
   const eventCount = groupedResultsLog.length;
+  const hasDroppedScores = groupedResultsLog.some((event) => event.results.some((row) => row.dropped));
 
   return (
     <View style={styles.accordionContainer}>
+      {hasDroppedScores ? (
+        <AppText variant="small" color="secondary" style={{ marginBottom: 12 }}>
+          Scores marked “drop” are outside this player’s best-N total. Official event results are unchanged.
+        </AppText>
+      ) : null}
       {groupedResultsLog.map((event, eventIdx) => (
         <AccordionEventCard
           key={event.eventId}

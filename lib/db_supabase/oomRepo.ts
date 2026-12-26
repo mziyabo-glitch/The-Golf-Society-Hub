@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
 import { fetchEventIdsWithAnyPlayerRound } from "@/lib/db_supabase/eventPlayerScoringRepo";
 import { buildOomEligibleEventIdSet } from "@/lib/scoring/oomAggregateEligibility";
+import { applyOomCountingToScores, type OomEventScore } from "@/lib/scoring/oomBestNAggregate";
+import { getSocietyOomCountingRule } from "./societyRepo";
 import { getMembersBySocietyId } from "./memberRepo";
 
 export type OomRow = {
@@ -8,6 +10,7 @@ export type OomRow = {
   name: string;
   totalPoints: number;
   eventsPlayed: number;
+  eventsCounted: number;
   position: number;
 };
 
@@ -36,27 +39,34 @@ export async function getOomLeaderboard(societyId: string): Promise<OomRow[]> {
 
   const members = await getMembersBySocietyId(societyId);
   const memberMap = new Map(members.map((m) => [m.id, m]));
+  const countingRule = await getSocietyOomCountingRule(societyId);
 
-  const totals = new Map<string, { totalPoints: number; eventsPlayed: number }>();
+  const totals = new Map<string, Map<string, number>>();
 
   for (const r of results) {
     if (!oomEligibleEventIds.has(String(r.event_id))) continue;
     if (r.member_id == null || String(r.member_id).length === 0) continue;
     const mid = String(r.member_id);
     if (!totals.has(mid)) {
-      totals.set(mid, { totalPoints: 0, eventsPlayed: 0 });
+      totals.set(mid, new Map());
     }
-    const row = totals.get(mid)!;
-    row.totalPoints += r.points ?? 0;
-    row.eventsPlayed += 1;
+    totals.get(mid)!.set(String(r.event_id), r.points ?? 0);
   }
 
   const sorted = Array.from(totals.entries())
-    .map(([member_id, v]) => ({
-      member_id,
-      totalPoints: v.totalPoints,
-      eventsPlayed: v.eventsPlayed,
-    }))
+    .map(([member_id, scoreMap]) => {
+      const scores: OomEventScore[] = [...scoreMap.entries()].map(([eventId, points]) => ({
+        eventId,
+        points,
+      }));
+      const counted = applyOomCountingToScores(scores, countingRule);
+      return {
+        member_id,
+        totalPoints: counted.totalPoints,
+        eventsPlayed: counted.eventsPlayed,
+        eventsCounted: counted.eventsCounted,
+      };
+    })
     .sort((a, b) => b.totalPoints - a.totalPoints);
 
   let position = 0;
@@ -74,6 +84,7 @@ export async function getOomLeaderboard(societyId: string): Promise<OomRow[]> {
       name: memberMap.get(row.member_id)?.name ?? "Member",
       totalPoints: row.totalPoints,
       eventsPlayed: row.eventsPlayed,
+      eventsCounted: row.eventsCounted,
     };
   });
 }

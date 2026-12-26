@@ -19,7 +19,7 @@ import { LoadingState } from "@/components/ui/LoadingState";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { OomSegmentedControl, type OomSegmentId } from "@/components/leaderboard/OomSegmentedControl";
 import { LeaderboardOverviewSection } from "@/components/leaderboard/LeaderboardOverviewSection";
-import { LeaderboardMatrixSection } from "@/components/leaderboard/LeaderboardMatrixSection";
+import { LeaderboardMatrixSection, type GroupedOomEvent } from "@/components/leaderboard/LeaderboardMatrixSection";
 import { makeLeaderboardStyles } from "@/components/leaderboard/leaderboardStyles";
 import { Toast } from "@/components/ui/Toast";
 import { LicenceRequiredModal } from "@/components/LicenceRequiredModal";
@@ -37,6 +37,18 @@ import { interaction, webFocusRingStyle, webPointerStyle } from "@/lib/ui/intera
 import { useScaledTypography } from "@/lib/ui/fontScaleContext";
 import { getSocietyLogoUrl } from "@/lib/societyLogo";
 import { measureAsync, useSlowCommitLog } from "@/lib/perf/perf";
+import { OomCountingModeCard } from "@/components/oom/OomCountingModeCard";
+import { getPermissionsForMember } from "@/lib/rbac";
+import {
+  getSocietyOomCountingRule,
+  setSocietyOomCountingRule,
+} from "@/lib/db_supabase/societyRepo";
+import {
+  DEFAULT_OOM_COUNTING_RULE,
+  formatOomCountingRuleLabel,
+  type OomCountingRule,
+} from "@/lib/scoring/oomCountingMode";
+import { isOomScoreDropped } from "@/lib/scoring/oomBestNAggregate";
 
 
 // ============================================================================
@@ -60,7 +72,8 @@ export default function LeaderboardScreen() {
   const colors = getColors();
   const styles = useMemo(() => makeLeaderboardStyles(scaledTypography, colors), [scaledTypography, colors]);
 
-  const { society, societyId, loading: bootstrapLoading } = useBootstrap();
+  const { society, societyId, member, loading: bootstrapLoading } = useBootstrap();
+  const canManageCounting = getPermissionsForMember(member).canManageOomCountingMode;
   const { needsLicence, guardPaidAction, modalVisible, setModalVisible, societyId: guardSocietyId } = usePaidAccess();
   const router = useRouter();
   const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
@@ -84,6 +97,9 @@ export default function LeaderboardScreen() {
   }>({ visible: false, message: "", type: "success" });
   /** In-app share format picker (Alert is unreliable on web / can leave `exporting` stuck). */
   const [shareTarget, setShareTarget] = useState<null | "leaderboard" | "matrix">(null);
+  const [countingRule, setCountingRule] = useState<OomCountingRule>(DEFAULT_OOM_COUNTING_RULE);
+  const [savingCounting, setSavingCounting] = useState(false);
+  const [countingError, setCountingError] = useState<string | null>(null);
 
   // Track which events are expanded in the accordion
   const [expandedEvents, setExpandedEvents] = useState<Set<string>>(new Set());
@@ -101,15 +117,17 @@ export default function LeaderboardScreen() {
     setFetchError(null);
 
     try {
-      const [totals, , logData] = await measureAsync("leaderboard.load", () =>
+      const [totals, , logData, rule] = await measureAsync("leaderboard.load", () =>
         Promise.all([
           getOrderOfMeritTotals(societyId),
           getEventsBySocietyId(societyId),
           getOrderOfMeritLog(societyId),
+          getSocietyOomCountingRule(societyId),
         ]),
       );
       setStandings(totals);
       setResultsLog(logData);
+      setCountingRule(rule);
     } catch (err: any) {
       console.error("[leaderboard] Failed to load data:", err);
       setFetchError(err?.message || "Failed to load data");
@@ -118,21 +136,21 @@ export default function LeaderboardScreen() {
     }
   }, [societyId]);
 
+  const countedEventsByMemberId = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const entry of standings) {
+      const ids = entry.countedEventIds ?? [];
+      const aliases = entry.aliasMemberIds?.length ? entry.aliasMemberIds : [entry.memberId];
+      for (const memberId of aliases) {
+        map.set(memberId, ids);
+      }
+    }
+    return map;
+  }, [standings]);
+
   // Group results by event
   const groupedResultsLog = useMemo(() => {
-    const groups: {
-      eventId: string;
-      eventName: string;
-      eventDate: string | null;
-      format: string | null;
-      results: {
-        memberId: string;
-        memberName: string;
-        points: number;
-        dayValue: number | null;
-        position: number | null;
-      }[];
-    }[] = [];
+    const groups: GroupedOomEvent[] = [];
 
     let currentEventId: string | null = null;
 
@@ -164,11 +182,12 @@ export default function LeaderboardScreen() {
         points: entry.points,
         dayValue: entry.dayValue,
         position: entry.position,
+        dropped: isOomScoreDropped(entry.eventId, countedEventsByMemberId.get(entry.memberId), countingRule),
       });
     }
 
     return groups;
-  }, [resultsLog]);
+  }, [resultsLog, countedEventsByMemberId, countingRule]);
 
   useEffect(() => {
     loadData();
@@ -215,6 +234,25 @@ export default function LeaderboardScreen() {
     const year = new Date().getFullYear();
     return `${year} Season • ${oomEventCount} event${oomEventCount !== 1 ? "s" : ""}`;
   }, [oomEventCount]);
+
+  const handleSaveCountingRule = useCallback(
+    async (next: OomCountingRule) => {
+      if (!societyId || !canManageCounting) return;
+      setSavingCounting(true);
+      setCountingError(null);
+      try {
+        const saved = await setSocietyOomCountingRule(societyId, { mode: next.mode, bestN: next.bestN });
+        setCountingRule(saved);
+        await loadData();
+        setToast({ visible: true, message: formatOomCountingRuleLabel(saved), type: "success" });
+      } catch (err: any) {
+        setCountingError(err?.message || "Could not save counting rule");
+      } finally {
+        setSavingCounting(false);
+      }
+    },
+    [societyId, canManageCounting, loadData],
+  );
 
   // Toggle event accordion expansion
   const toggleEventExpanded = useCallback((eventId: string) => {
@@ -397,7 +435,18 @@ export default function LeaderboardScreen() {
               {activeSegment === "leaderboard" ? "Season standings" : "Per-event scores and OOM points"}
             </AppText>
           ) : null}
+          <AppText variant="bodySmall" color="secondary" style={styles.tabHint}>
+            {formatOomCountingRuleLabel(countingRule)}
+          </AppText>
         </View>
+
+        <OomCountingModeCard
+          rule={countingRule}
+          canManage={canManageCounting}
+          saving={savingCounting}
+          error={countingError}
+          onSave={handleSaveCountingRule}
+        />
 
         {/* Leaderboard | Event Points + Roll of Honour (secondary) */}
         {!needsLicence && (
@@ -433,6 +482,7 @@ export default function LeaderboardScreen() {
             top3={top3}
             theField={theField}
             needsLicence={needsLicence}
+            countingRule={countingRule}
             onCreateOomEvent={navigateToCreateOomEvent}
             onUnlockFullLeaderboard={() => setModalVisible(true)}
           />
