@@ -82,12 +82,13 @@ export default function SettingsScreen() {
   const activeSocietyIdRef = useRef(society?.id ?? null);
   activeSocietyIdRef.current = society?.id ?? null;
 
-  const loadCountingRule = useCallback(async () => {
+  const loadCountingRule = useCallback(async (opts?: { resetReady?: boolean }) => {
     const seq = ++countingRuleLoadSeq.current;
     const societyId = society?.id ?? null;
-    setCountingRuleReady(false);
+    if (opts?.resetReady) setCountingRuleReady(false);
     if (!societyId) {
       setCountingRule(DEFAULT_OOM_COUNTING_RULE);
+      setCountingRuleReady(false);
       return;
     }
     try {
@@ -106,8 +107,10 @@ export default function SettingsScreen() {
     setCountingRule(parseSocietyOomCountingRule(society));
     setCountingRuleReady(false);
     setCountingError(null);
-    void loadCountingRule();
-  }, [society?.id, loadCountingRule, society]);
+    void loadCountingRule({ resetReady: true });
+    // Reset only when the active society changes, not on same-society object refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [society?.id, loadCountingRule]);
 
   useFocusEffect(
     useCallback(() => {
