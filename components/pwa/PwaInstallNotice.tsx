@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText } from "@/components/ui/AppText";
 import { getColors, radius, spacing } from "@/lib/ui/theme";
-import { getPwaPlatform, isStandalonePwa, isWebRuntime } from "@/lib/pwa/runtime";
+import { getPwaPlatform, shouldShowPwaInstallNotice } from "@/lib/pwa/runtime";
 
 type Props = {
   dismissed: boolean;
@@ -12,40 +13,42 @@ type Props = {
 
 function getInstallHint(platform: ReturnType<typeof getPwaPlatform>): string {
   if (platform === "android") {
-    return "Chrome menu → Install app or Add to Home screen. That opens without the address bar.";
+    return "Chrome menu → Install app or Add to Home screen.";
   }
   if (platform === "ios") {
-    return "Safari Share → Add to Home Screen. That opens without the Safari URL bar.";
+    return "Safari Share → Add to Home Screen.";
   }
-  return "Use your browser’s install or “Add to Home screen” option to open without the address bar.";
+  return "Use your browser’s install or Add to Home screen option.";
 }
 
 export function PwaInstallNotice({ dismissed, onDismiss }: Props) {
   const colors = getColors();
+  const insets = useSafeAreaInsets();
   const platform = useMemo(() => getPwaPlatform(), []);
-  const shouldShow = isWebRuntime() && !dismissed && !isStandalonePwa();
-  if (!shouldShow) return null;
+  if (!shouldShowPwaInstallNotice({ dismissed })) return null;
 
   return (
-    <View style={[styles.wrap, { borderColor: colors.borderLight, backgroundColor: colors.backgroundSecondary }]}>
-      <View style={{ flex: 1 }}>
-        <AppText variant="captionBold">You’re in a browser tab — not the Play Store app</AppText>
+    <View
+      style={[
+        styles.wrap,
+        {
+          borderColor: colors.borderLight,
+          backgroundColor: colors.backgroundSecondary,
+          paddingTop: Math.max(insets.top, spacing.sm),
+        },
+      ]}
+    >
+      <View style={styles.copy}>
+        <AppText variant="captionBold">Add The Golf Society Hub to your Home Screen</AppText>
         <AppText variant="caption" color="secondary" style={styles.line}>
-          The URL bar at the top is normal here. It does not mean the Android app is broken.
-        </AppText>
-        <AppText variant="caption" color="secondary" style={styles.line}>
-          For Google Play: install the native build (internal testing or production), package
-          com.godskid.golfsocietyhub, built with eas build --platform android --profile play.
-        </AppText>
-        <AppText variant="caption" color="secondary" style={styles.line}>
-          For web only: {getInstallHint(platform)}
+          {getInstallHint(platform)}
         </AppText>
       </View>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Dismiss install notice"
         onPress={onDismiss}
-        style={({ pressed }) => [{ paddingHorizontal: spacing.sm, opacity: pressed ? 0.72 : 1 }]}
+        style={({ pressed }) => [styles.dismiss, { opacity: pressed ? 0.72 : 1 }]}
       >
         <AppText variant="captionBold" color="secondary">
           Dismiss
@@ -57,21 +60,23 @@ export function PwaInstallNotice({ dismissed, onDismiss }: Props) {
 
 const styles = StyleSheet.create({
   wrap: {
-    position: "absolute",
-    left: spacing.sm,
-    right: spacing.sm,
-    bottom: spacing.sm,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.sm,
+    borderBottomWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
     flexDirection: "row",
     alignItems: "flex-start",
     gap: spacing.sm,
-    zIndex: 9999,
-    maxWidth: 560,
-    alignSelf: "center",
+  },
+  copy: {
+    flex: 1,
+    minWidth: 0,
   },
   line: {
     marginTop: 4,
+  },
+  dismiss: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    borderRadius: radius.sm,
   },
 });
