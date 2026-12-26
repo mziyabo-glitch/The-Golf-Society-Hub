@@ -73,6 +73,7 @@ describe("counting rule labels", () => {
     expect(formatOomCountingRuleLabel({ mode: "best_n", bestN: 8 })).toBe("Best 8 OOM games count");
     expect(formatOomPlayedCountedLabel(10, 8, { mode: "best_n", bestN: 8 })).toBe("8 counted · 10 played");
     expect(formatOomEventsColumn(10, 8, { mode: "best_n", bestN: 8 })).toBe("8/10");
+    expect(formatOomEventsColumn(0, 0, { mode: "best_n", bestN: 8 })).toBe("0");
     expect(formatOomEventsColumn(4, 4, { mode: "all", bestN: null })).toBe("4");
   });
 });

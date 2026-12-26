@@ -227,7 +227,7 @@ body {
         <td class="c-pos">${pos}</td>
         <td class="c-player">${escapePdfHtml(row.memberName)}</td>
         <td class="c-ev">${
-          p.countingRuleLabel?.startsWith("Best ")
+          p.countingRuleLabel?.startsWith("Best ") && row.eventsPlayed > 0
             ? `${row.eventsCounted ?? row.eventsPlayed}/${row.eventsPlayed}`
             : row.eventsPlayed
         }</td>

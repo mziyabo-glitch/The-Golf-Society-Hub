@@ -206,6 +206,25 @@ function filterRowsWithKnownMembers<T extends { member_id: string | null }>(
   );
 }
 
+/** Every society member id that belongs to the same joint person, including ids later collapsed by event dedupe. */
+function collectAliasMemberIdsByPersonKey(
+  rows: { member_id: string | null }[],
+  membersMap: Map<string, MemberDoc>,
+  societyId: string,
+): Map<string, Set<string>> {
+  const byPerson = new Map<string, Set<string>>();
+  for (const row of rows) {
+    if (row.member_id == null || String(row.member_id).length === 0) continue;
+    const memberId = String(row.member_id);
+    const member = membersMap.get(memberId);
+    const stub: MemberDoc = member ?? { id: memberId, society_id: societyId };
+    const personKey = canonicalJointPersonKey(stub);
+    if (!byPerson.has(personKey)) byPerson.set(personKey, new Set());
+    byPerson.get(personKey)!.add(memberId);
+  }
+  return byPerson;
+}
+
 /**
  * Dev-only: same (event, society) scope but multiple result rows map to one real person (joint dual ids).
  * Set EXPO_PUBLIC_OOM_DEBUG_EVENT_ID to always log full detail for that event id.
@@ -358,7 +377,7 @@ export async function getOrderOfMeritFullFieldExport(
   const { getMembersBySocietyId } = await import("@/lib/db_supabase/memberRepo");
 
   const [resultsRes, members, countingRule] = await Promise.all([
-    supabase.from("event_results").select("event_id, member_id, points").eq("society_id", societyId),
+    supabase.from("event_results").select("event_id, member_id, points, updated_at").eq("society_id", societyId),
     getMembersBySocietyId(societyId),
     loadOomCountingRuleSafe(societyId),
   ]);
@@ -445,10 +464,9 @@ export async function getOrderOfMeritFullFieldExport(
 
   const grossRoundEventIds = await fetchEventIdsWithAnyPlayerRound(supabase, eventIdSet);
   const oomEligibleEventIds = buildOomEligibleEventIdSet(eventsData ?? [], grossRoundEventIds);
-  const oomRows = dedupeOomRowsByPersonAndEvent(
-    filterRowsWithKnownMembers(rows, membersMap),
-    membersMap,
-  );
+  const knownRows = filterRowsWithKnownMembers(rows, membersMap);
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(knownRows, membersMap, societyId);
+  const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
   type PersonAgg = { scores: Map<string, number>; memberIds: Set<string> };
   const byPersonKey: Record<string, PersonAgg> = {};
@@ -469,6 +487,9 @@ export async function getOrderOfMeritFullFieldExport(
     }
     byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
+    for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
+      byPersonKey[personKey].memberIds.add(aliasId);
+    }
   });
 
   const emptySocietyLabel = new Map<string, string>();
@@ -850,7 +871,7 @@ export async function getOrderOfMeritTotals(
   // First, get all event results for the society (separate query for reliability)
   const { data: resultsData, error: resultsError } = await supabase
     .from("event_results")
-    .select("event_id, member_id, points")
+    .select("event_id, member_id, points, updated_at")
     .eq("society_id", societyId);
 
   if (resultsError) {
@@ -919,10 +940,9 @@ export async function getOrderOfMeritTotals(
     ]),
   );
 
-  const oomRows = dedupeOomRowsByPersonAndEvent(
-    filterRowsWithKnownMembers(resultsData, membersMap),
-    membersMap,
-  );
+  const knownRows = filterRowsWithKnownMembers(resultsData, membersMap);
+  const aliasIdsByPerson = collectAliasMemberIdsByPersonKey(knownRows, membersMap, societyId);
+  const oomRows = dedupeOomRowsByPersonAndEvent(knownRows, membersMap);
 
   // Filter to OOM events only (check both is_oom flag and classification for backward compatibility)
   // Use case-insensitive comparison for classification
@@ -961,6 +981,9 @@ export async function getOrderOfMeritTotals(
     }
     byPersonKey[personKey].scores.set(String(row.event_id), points);
     byPersonKey[personKey].memberIds.add(memberId);
+    for (const aliasId of aliasIdsByPerson.get(personKey) ?? []) {
+      byPersonKey[personKey].memberIds.add(aliasId);
+    }
   });
 
   const emptySocietyLabel = new Map<string, string>();

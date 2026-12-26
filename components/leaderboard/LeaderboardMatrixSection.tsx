@@ -71,10 +71,21 @@ const MatrixResultRow = memo(function MatrixResultRow({
         {result.memberName}
       </AppText>
       <AppText style={styles.accordionScore}>{result.dayValue ?? "–"}</AppText>
-      <AppText style={[styles.accordionPoints, result.dropped ? { opacity: 0.45 } : null]}>
-        {formatPoints(result.points)}
-        {result.dropped ? " · drop" : ""}
-      </AppText>
+      <View style={styles.accordionPoints}>
+        <AppText
+          style={[
+            styles.accordionPointsValue,
+            result.dropped ? { opacity: 0.45, textDecorationLine: "line-through" } : null,
+          ]}
+        >
+          {formatPoints(result.points)}
+        </AppText>
+        {result.dropped ? (
+          <AppText variant="small" color="muted">
+            drop
+          </AppText>
+        ) : null}
+      </View>
     </View>
   );
 });

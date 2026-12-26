@@ -101,13 +101,13 @@ BEGIN
     RAISE EXCEPTION 'Best N is required when counting the best OOM games.';
   END IF;
 
-  UPDATE public.societies
+  UPDATE public.societies AS s
      SET oom_counting_mode = v_mode,
          oom_best_n = CASE
            WHEN v_mode = 'best_n' THEN v_best_n
-           ELSE COALESCE(v_best_n, oom_best_n)
+           ELSE COALESCE(v_best_n, s.oom_best_n)
          END
-   WHERE id = p_society_id;
+   WHERE s.id = p_society_id;
 
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Society not found.';

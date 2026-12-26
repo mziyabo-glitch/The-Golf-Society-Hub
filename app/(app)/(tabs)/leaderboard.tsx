@@ -72,7 +72,7 @@ export default function LeaderboardScreen() {
   const colors = getColors();
   const styles = useMemo(() => makeLeaderboardStyles(scaledTypography, colors), [scaledTypography, colors]);
 
-  const { society, societyId, member, loading: bootstrapLoading, refresh } = useBootstrap();
+  const { society, societyId, member, loading: bootstrapLoading } = useBootstrap();
   const canManageCounting = getPermissionsForMember(member).canManageOomCountingMode;
   const { needsLicence, guardPaidAction, modalVisible, setModalVisible, societyId: guardSocietyId } = usePaidAccess();
   const router = useRouter();
@@ -244,7 +244,6 @@ export default function LeaderboardScreen() {
         const saved = await setSocietyOomCountingRule(societyId, { mode: next.mode, bestN: next.bestN });
         setCountingRule(saved);
         await loadData();
-        refresh();
         setToast({ visible: true, message: formatOomCountingRuleLabel(saved), type: "success" });
       } catch (err: any) {
         setCountingError(err?.message || "Could not save counting rule");
@@ -252,7 +251,7 @@ export default function LeaderboardScreen() {
         setSavingCounting(false);
       }
     },
-    [societyId, canManageCounting, loadData, refresh],
+    [societyId, canManageCounting, loadData],
   );
 
   // Toggle event accordion expansion

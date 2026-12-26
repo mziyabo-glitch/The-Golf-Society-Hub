@@ -108,7 +108,7 @@ export function formatOomPlayedCountedLabel(eventsPlayed: number, eventsCounted:
 }
 
 export function formatOomEventsColumn(eventsPlayed: number, eventsCounted: number, rule: OomCountingRule): string {
-  if (rule.mode === OOM_COUNTING_MODE_BEST_N) {
+  if (rule.mode === OOM_COUNTING_MODE_BEST_N && eventsPlayed > 0) {
     return `${eventsCounted}/${eventsPlayed}`;
   }
   return String(eventsPlayed);

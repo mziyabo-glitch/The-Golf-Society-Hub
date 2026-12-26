@@ -74,7 +74,11 @@ export default function SettingsScreen() {
   const [countingSaving, setCountingSaving] = useState(false);
   const [countingError, setCountingError] = useState<string | null>(null);
   const [countingSavedToast, setCountingSavedToast] = useState<string | null>(null);
-  const countingRule = parseSocietyOomCountingRule(society);
+  const [countingRule, setCountingRule] = useState(() => parseSocietyOomCountingRule(society));
+
+  useEffect(() => {
+    setCountingRule(parseSocietyOomCountingRule(society));
+  }, [society]);
 
   // Platform admin state
   const [isAdmin, setIsAdmin] = useState(false);
@@ -585,7 +589,7 @@ export default function SettingsScreen() {
             setCountingError(null);
             try {
               const saved = await setSocietyOomCountingRule(society.id, { mode: next.mode, bestN: next.bestN });
-              refresh();
+              setCountingRule(saved);
               setCountingSavedToast(formatOomCountingRuleLabel(saved));
             } catch (e: unknown) {
               setCountingError(e instanceof Error ? e.message : "Could not save counting rule");
