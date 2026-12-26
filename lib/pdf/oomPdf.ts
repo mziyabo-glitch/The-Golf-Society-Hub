@@ -9,6 +9,10 @@ import {
   type OomLeaderPodiumSlot,
 } from "@/lib/db_supabase/resultsRepo";
 import { getSociety } from "@/lib/db_supabase/societyRepo";
+import {
+  formatOomCountingRuleLabel,
+  parseSocietyOomCountingRule,
+} from "@/lib/scoring/oomCountingMode";
 import { assertNoPrintAsync, validateInputs } from "./exportContract";
 import { getSocietyLogoDataUri, getSocietyLogoUrl } from "@/lib/societyLogo";
 import {
@@ -36,6 +40,7 @@ export type OrderOfMeritPdfPayload = {
   generatedAt: string;
   totalMembers: number;
   membersWithPoints: number;
+  countingRuleLabel?: string;
 };
 
 export type OomMatrixEventBlock = {
@@ -205,7 +210,8 @@ body {
 `;
 
   const line2 = `${escapePdfHtml(p.societyName)} · ${p.seasonYear}`;
-  const line3 = `${escapePdfHtml(p.seasonSubtitle)} · Generated ${escapePdfHtml(p.generatedAt)}`;
+  const countingBit = p.countingRuleLabel ? ` · ${escapePdfHtml(p.countingRuleLabel)}` : "";
+  const line3 = `${escapePdfHtml(p.seasonSubtitle)}${countingBit} · Generated ${escapePdfHtml(p.generatedAt)}`;
 
   const footerLine = `${p.totalMembers} members · ${p.membersWithPoints} with OOM points · Generated ${escapePdfHtml(p.generatedAt)}`;
   const rowsHtml = uniqueRows
@@ -220,7 +226,11 @@ body {
       return `<tr>
         <td class="c-pos">${pos}</td>
         <td class="c-player">${escapePdfHtml(row.memberName)}</td>
-        <td class="c-ev">${row.eventsPlayed}</td>
+        <td class="c-ev">${
+          p.countingRuleLabel?.startsWith("Best ")
+            ? `${row.eventsCounted ?? row.eventsPlayed}/${row.eventsPlayed}`
+            : row.eventsPlayed
+        }</td>
         <td class="${ptsClass}">${pts}</td>
       </tr>`;
     })
@@ -349,6 +359,7 @@ export async function exportOomPdf(societyId: string): Promise<void> {
 
   const year = new Date().getFullYear();
   const eventCount = new Set(log.map((e) => e.eventId)).size;
+  const countingRule = parseSocietyOomCountingRule(society);
   const seasonSubtitle = `${year} Season${eventCount ? ` · ${eventCount} event${eventCount !== 1 ? "s" : ""}` : ""}`;
 
   const membersWithPoints = fullField.standings.filter((s) => s.hasOomPoints).length;
@@ -364,6 +375,7 @@ export async function exportOomPdf(societyId: string): Promise<void> {
     generatedAt: formatPdfGenerationTimestamp(),
     totalMembers: fullField.standings.length,
     membersWithPoints,
+    countingRuleLabel: formatOomCountingRuleLabel(countingRule),
   });
 
   const { uri } = await printHtmlToPdfFileAsync({ html, base64: false });

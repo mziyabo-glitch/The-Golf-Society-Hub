@@ -9,6 +9,7 @@ import { getColors } from "@/lib/ui/theme";
 import { useSlowCommitLog } from "@/lib/perf/perf";
 import { formatPoints } from "./formatPoints";
 import type { LeaderboardStyles } from "./leaderboardStyles";
+import { formatOomEventsColumn, type OomCountingRule } from "@/lib/scoring/oomCountingMode";
 
 type Props = {
   styles: LeaderboardStyles;
@@ -16,6 +17,7 @@ type Props = {
   top3: OrderOfMeritEntry[];
   theField: OrderOfMeritEntry[];
   needsLicence: boolean;
+  countingRule: OomCountingRule;
   onCreateOomEvent: () => void;
   onUnlockFullLeaderboard: () => void;
 };
@@ -26,6 +28,7 @@ export function LeaderboardOverviewSection({
   top3,
   theField,
   needsLicence,
+  countingRule,
   onCreateOomEvent,
   onUnlockFullLeaderboard,
 }: Props) {
@@ -133,7 +136,9 @@ export function LeaderboardOverviewSection({
                   {entry.memberName}
                 </AppText>
 
-                <AppText style={styles.fieldEvents}>{entry.eventsPlayed}</AppText>
+                <AppText style={[styles.fieldEvents, { width: 44 }]}>
+                  {formatOomEventsColumn(entry.eventsPlayed, entry.eventsCounted ?? entry.eventsPlayed, countingRule)}
+                </AppText>
 
                 <AppText style={styles.fieldPoints}>{formatPoints(entry.totalPoints)}</AppText>
               </View>
@@ -156,7 +161,9 @@ export function LeaderboardOverviewSection({
               <AppText style={styles.fieldName} numberOfLines={2}>
                 {entry.memberName}
               </AppText>
-              <AppText style={styles.fieldEvents}>{entry.eventsPlayed}</AppText>
+              <AppText style={[styles.fieldEvents, { width: 44 }]}>
+                {formatOomEventsColumn(entry.eventsPlayed, entry.eventsCounted ?? entry.eventsPlayed, countingRule)}
+              </AppText>
               <AppText style={styles.fieldPoints}>{formatPoints(entry.totalPoints)}</AppText>
             </View>
           ))}

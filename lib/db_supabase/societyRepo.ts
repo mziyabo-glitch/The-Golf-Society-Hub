@@ -2,6 +2,11 @@
 import { supabase } from "@/lib/supabase";
 import { SOCIETY_LOGO_BUCKET, clearSocietyLogoCache } from "@/lib/societyLogo";
 import type { MemberDoc } from "@/lib/db_supabase/memberRepo";
+import {
+  parseSocietyOomCountingRule,
+  validateOomCountingSave,
+  type OomCountingRule,
+} from "@/lib/scoring/oomCountingMode";
 
 export type SocietyDoc = {
   id: string;
@@ -24,6 +29,10 @@ export type SocietyDoc = {
   seats_total?: number;
   seats_used?: number;
   licence_expires_at?: string | null;
+  oom_counting_mode?: string | null;
+  oom_best_n?: number | null;
+  oomCountingMode?: string | null;
+  oomBestN?: number | null;
 };
 
 type SocietyInput = {
@@ -663,12 +672,75 @@ export async function getSociety(societyId: string): Promise<SocietyDoc | null> 
   if (!data) return null;
 
   // Add camelCase aliases
+  const counting = parseSocietyOomCountingRule(data);
   return {
     ...data,
     joinCode: data.join_code,
     logoUrl: data.logo_url,
     annualFeePence: data.annual_fee_pence ?? null,
+    oomCountingMode: counting.mode,
+    oomBestN: counting.bestN,
   };
+}
+
+export async function getSocietyOomCountingRule(societyId: string): Promise<OomCountingRule> {
+  if (!societyId) return parseSocietyOomCountingRule(null);
+
+  const { data, error } = await supabase
+    .from("societies")
+    .select("oom_counting_mode, oom_best_n")
+    .eq("id", societyId)
+    .maybeSingle();
+
+  if (error) {
+    // Columns may be missing until the counting-mode migration is applied.
+    if (
+      error.code === "42703" ||
+      error.code === "PGRST204" ||
+      error.message?.includes("oom_counting_mode") ||
+      error.message?.includes("oom_best_n")
+    ) {
+      return parseSocietyOomCountingRule(null);
+    }
+    console.error("[societyRepo] getSocietyOomCountingRule failed:", error);
+    throw new Error(error.message || "Failed to load Order of Merit counting rule");
+  }
+
+  return parseSocietyOomCountingRule(data);
+}
+
+export async function setSocietyOomCountingRule(
+  societyId: string,
+  input: { mode: unknown; bestN?: unknown },
+): Promise<OomCountingRule> {
+  if (!societyId) {
+    throw new Error("Missing societyId");
+  }
+
+  const validated = validateOomCountingSave(input);
+  if (!validated.ok) {
+    throw new Error(validated.message);
+  }
+
+  const { data, error } = await supabase.rpc("set_society_oom_counting", {
+    p_society_id: societyId,
+    p_mode: validated.rule.mode,
+    p_best_n: validated.rule.bestN,
+  });
+
+  if (error) {
+    console.error("[societyRepo] setSocietyOomCountingRule failed:", error);
+    if (error.code === "42501" || error.message?.includes("ManCo") || error.message?.includes("permission")) {
+      throw new Error("Only ManCo members can change Order of Merit counting.");
+    }
+    if (error.code === "PGRST202" || error.message?.includes("set_society_oom_counting")) {
+      throw new Error("Database is out of date: apply the OOM counting-mode migration, then retry.");
+    }
+    throw new Error(error.message || "Failed to save Order of Merit counting rule");
+  }
+
+  const row = Array.isArray(data) ? data[0] : data;
+  return parseSocietyOomCountingRule(row ?? validated.rule);
 }
 
 /**

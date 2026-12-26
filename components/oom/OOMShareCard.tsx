@@ -18,6 +18,7 @@ export type OOMShareRow = {
   name: string;
   points: number;
   eventsPlayed?: number;
+  eventsLabel?: string;
 };
 
 type OOMShareCardProps = {
@@ -130,7 +131,7 @@ const OOMShareCard = forwardRef<View, OOMShareCardProps>(
                   </Text>
 
                   <Text style={styles.eventsText} numberOfLines={1}>
-                    {row.eventsPlayed ?? 0}
+                    {row.eventsLabel ?? row.eventsPlayed ?? 0}
                   </Text>
 
                   <Text style={styles.pointsText} numberOfLines={1}>

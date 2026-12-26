@@ -48,6 +48,8 @@ export type Permissions = {
 
   // OOM Roll of Honour
   canManageOomChampions: boolean;
+  /** Captain / Secretary / Treasurer / Handicapper — choose All vs Best-N OOM counting. */
+  canManageOomCountingMode: boolean;
 
   /** Birdies League (Captain / Handicapper — same authority as official results). */
   canManageBirdiesLeague: boolean;
@@ -137,6 +139,7 @@ export const getPermissionsForMember = (
 
     // OOM Roll of Honour (Captain/Secretary)
     canManageOomChampions: captain || secretary,
+    canManageOomCountingMode: captain || treasurer || secretary || handicapper,
 
     canManageBirdiesLeague: captain || handicapper,
   };
@@ -272,4 +275,7 @@ export const can = {
 
   manageOomChampions: (currentMember: MemberLike | null | undefined) =>
     getPermissionsForMember(currentMember).canManageOomChampions,
+
+  manageOomCountingMode: (currentMember: MemberLike | null | undefined) =>
+    getPermissionsForMember(currentMember).canManageOomCountingMode,
 };

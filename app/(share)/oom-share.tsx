@@ -14,6 +14,11 @@ import { spacing } from "@/lib/ui/theme";
 import { captureAndShare } from "@/lib/share/captureAndShare";
 import { getOrderOfMeritTotals, getOrderOfMeritLog } from "@/lib/db_supabase/resultsRepo";
 import { getSociety } from "@/lib/db_supabase/societyRepo";
+import {
+  formatOomCountingRuleLabel,
+  formatOomEventsColumn,
+  parseSocietyOomCountingRule,
+} from "@/lib/scoring/oomCountingMode";
 import { getSocietyLogoDataUri, getSocietyLogoUrl } from "@/lib/societyLogo";
 import { formatError, type FormattedError } from "@/lib/ui/formatError";
 import { showAlert } from "@/lib/ui/alert";
@@ -69,7 +74,10 @@ export default function OomShareScreen() {
 
         const eventCount = new Set(log.map((entry) => entry.eventId)).size;
         const year = new Date().getFullYear();
-        setSeasonLabel(`${year} Season - ${eventCount} event${eventCount !== 1 ? "s" : ""}`);
+        const countingRule = parseSocietyOomCountingRule(society);
+        setSeasonLabel(
+          `${year} Season - ${eventCount} event${eventCount !== 1 ? "s" : ""} · ${formatOomCountingRuleLabel(countingRule)}`,
+        );
 
         const rawLogoUrl = getSocietyLogoUrl(society);
         const logoDataUri = rawLogoUrl
@@ -87,6 +95,11 @@ export default function OomShareScreen() {
             name: entry.memberName,
             points: entry.totalPoints,
             eventsPlayed: entry.eventsPlayed,
+            eventsLabel: formatOomEventsColumn(
+              entry.eventsPlayed,
+              entry.eventsCounted ?? entry.eventsPlayed,
+              countingRule,
+            ),
           }));
           setLeaderboardRows(rows);
           setLogEvent(null);

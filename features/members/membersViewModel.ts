@@ -42,9 +42,12 @@ export function toMemberListRowVm(
       oomEntry && oomEntry.totalPoints > 0
         ? {
             rank: oomEntry.rank,
-            pointsLabel: `${formatPoints(oomEntry.totalPoints)} pts (${oomEntry.eventsPlayed} event${
-              oomEntry.eventsPlayed !== 1 ? "s" : ""
-            })`,
+            pointsLabel:
+              oomEntry.eventsCounted != null && oomEntry.eventsCounted !== oomEntry.eventsPlayed
+                ? `${formatPoints(oomEntry.totalPoints)} pts (${oomEntry.eventsCounted} counted · ${oomEntry.eventsPlayed} played)`
+                : `${formatPoints(oomEntry.totalPoints)} pts (${oomEntry.eventsPlayed} event${
+                    oomEntry.eventsPlayed !== 1 ? "s" : ""
+                  })`,
           }
         : null,
     annualFeePaid: !!member.paid,

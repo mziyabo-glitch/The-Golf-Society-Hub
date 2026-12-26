@@ -19,6 +19,13 @@ import { supabase } from "@/lib/supabase";
 import { clearActiveSociety } from "@/lib/db_supabase/profileRepo";
 import { regenerateJoinCode, uploadSocietyLogo, removeSocietyLogo, resetSocietyData } from "@/lib/db_supabase/societyRepo";
 import { isCaptain, getPermissionsForMember } from "@/lib/rbac";
+import { OomCountingModeCard } from "@/components/oom/OomCountingModeCard";
+import { setSocietyOomCountingRule } from "@/lib/db_supabase/societyRepo";
+import {
+  formatOomCountingRuleLabel,
+  parseSocietyOomCountingRule,
+  type OomCountingRule,
+} from "@/lib/scoring/oomCountingMode";
 import { getSocietyInviteUrl, getSocietyInviteMessage, getCalendarSubscribeUrl } from "@/lib/appConfig";
 import { ensureCalendarFeedToken, rotateCalendarFeedToken } from "@/lib/db_supabase/calendarFeedRepo";
 import { explainCalendarFeedRpcError } from "@/lib/calendarFeedErrors";
@@ -63,6 +70,11 @@ export default function SettingsScreen() {
   const permissions = getPermissionsForMember(member);
   const canRegenCode = isCaptain(member as any);
   const canManageLogo = permissions.canManageSocietyLogo;
+  const canManageCounting = permissions.canManageOomCountingMode;
+  const [countingSaving, setCountingSaving] = useState(false);
+  const [countingError, setCountingError] = useState<string | null>(null);
+  const [countingSavedToast, setCountingSavedToast] = useState<string | null>(null);
+  const countingRule = parseSocietyOomCountingRule(society);
 
   // Platform admin state
   const [isAdmin, setIsAdmin] = useState(false);
@@ -561,6 +573,28 @@ export default function SettingsScreen() {
 
       {/* Society Info */}
       <AppText variant="heading" style={styles.sectionTitle}>Society</AppText>
+      {society?.id ? (
+        <OomCountingModeCard
+          rule={countingRule}
+          canManage={canManageCounting}
+          saving={countingSaving}
+          error={countingError}
+          onSave={async (next: OomCountingRule) => {
+            if (!society?.id || !canManageCounting) return;
+            setCountingSaving(true);
+            setCountingError(null);
+            try {
+              const saved = await setSocietyOomCountingRule(society.id, { mode: next.mode, bestN: next.bestN });
+              refresh();
+              setCountingSavedToast(formatOomCountingRuleLabel(saved));
+            } catch (e: unknown) {
+              setCountingError(e instanceof Error ? e.message : "Could not save counting rule");
+            } finally {
+              setCountingSaving(false);
+            }
+          }}
+        />
+      ) : null}
       <AppCard>
         <View style={styles.settingRow}>
           <View style={[styles.settingIcon, { backgroundColor: colors.backgroundTertiary }]}>
@@ -1154,6 +1188,12 @@ export default function SettingsScreen() {
       )}
 
       <Toast visible={inviteLinkToast} message="Invite link copied to clipboard" type="success" onHide={() => setInviteLinkToast(false)} />
+      <Toast
+        visible={countingSavedToast != null}
+        message={countingSavedToast || ""}
+        type="success"
+        onHide={() => setCountingSavedToast(null)}
+      />
       <Toast visible={codeCopyToast} message="Join code copied" type="success" onHide={() => setCodeCopyToast(false)} />
       <Toast
         visible={calendarCopiedToast}
